@@ -92,6 +92,23 @@ function Give(army, id)
     Log.Info('army ' .. army .. ' took ' .. id)
 end
 
+--- Takes a player's newest relic away, with the commander upgrades it gave.
+---@return string? id
+function TakeNewest(army)
+    local id = table.remove(Owned[army])
+    if not id then
+        return
+    end
+    Improved[army][id] = nil
+    local relic = Find(id)
+    for _, version in ipairs({ relic, relic.better or {} }) do
+        if version.item then
+            Commander.TakeItem(army, version.item[Commander.UnitIdOf(army)])
+        end
+    end
+    return id
+end
+
 --- The relics a player could be offered now.
 ---@return string[]
 function Available(army)

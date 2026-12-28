@@ -590,6 +590,47 @@ class World(unittest.TestCase):
         self.assertTrue(self.pick(1, len(self.names(1))))
         self.assertIsNone(self.at("Screens").Describe(1))
 
+    def die(self, difficulty, rq=101, relics=("plating", "gun")):
+        """A player with these dies. Returns their RQ, relics and starting upgrades afterwards."""
+        self.reset()
+        self.at("Wallet").Set(1, rq)
+        self.at("Wallet").Set(2, 40)
+        for relic in relics:
+            self.at("Relics").Give(1, relic)
+        self.at("Screens").Show(1, self.at("Deaths").Screen(1, difficulty))
+        self.assertEqual(self.names(1), ["Continue"])
+        self.assertTrue(self.pick(1, 1))
+        self.assertEqual(self.at("Wallet").Of(2), 40, "it's the player's own loss")
+        return (self.at("Wallet").Of(1), list(self.at("Relics").OwnedBy(1).values()),
+                list(self.at("Commander").StartingUpgrades(1).values()))
+
+    def test_a_death_costs_more_on_a_higher_difficulty(self):
+        self.assertEqual(self.die("easy"), (101, ["plating", "gun"], ["HeavyAntiMatterCannon"]))
+        self.assertEqual(self.die("normal"), (51, ["plating", "gun"], ["HeavyAntiMatterCannon"]))
+        self.assertEqual(self.die("hard"), (51, ["plating"], []), "the relic's upgrade goes with it")
+
+    def test_a_death_without_anything_to_lose(self):
+        for difficulty in ("easy", "normal", "hard"):
+            self.assertEqual(self.die(difficulty, rq=0, relics=()), (0, [], []))
+
+    def test_an_improved_relic_is_lost_whole(self):
+        self.reset()
+        self.at("Relics").Give(1, "engineering")
+        self.at("Relics").Improve(1, "engineering")
+        self.assertEqual(list(self.at("Commander").StartingUpgrades(1).values()), ["AdvancedEngineering", "T3Engineering"])
+        self.assertEqual(self.at("Relics").TakeNewest(1), "engineering")
+        self.assertEqual(list(self.at("Commander").StartingUpgrades(1).values()), [])
+        self.at("Relics").Give(1, "engineering")
+        self.assertFalse(self.at("Relics").IsImproved(1, "engineering"), "found again, it's as new")
+
+    def test_every_difficulty_says_what_a_death_costs(self):
+        deaths = load("data/route.lua")[1].Deaths
+        self.assertEqual(set(deaths), set(load("data/opponents.lua")[1].Strength.difficulty))
+        costs = [(deaths[name].rq, deaths[name].relics) for name in ("easy", "normal", "hard")]
+        self.assertEqual(costs[0], (0, 0), "on easy it's the rewards alone")
+        for lower, higher in zip(costs, costs[1:]):
+            self.assertTrue(higher[0] >= lower[0] and higher[1] >= lower[1] and higher != lower)
+
     def test_the_workshop_improves_once(self):
         self.at("Relics").Give(1, "plating")
         self.at("Modules").Give(1, "t2_mex")

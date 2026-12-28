@@ -72,6 +72,10 @@ Up to eight, and there's one opponent for each of you. Everyone needs Requiem
 from this same zip. One of you opens Multiplayer LAN > Create and sends the
 others the join code. They paste it into the address box, with port 1.
 
+If your commander dies but a friend's lives, you come back at the next gate. It
+costs you that sector's rewards, on Normal half your RQ as well, and on Hard your
+newest relic too.
+
 The run is saved by whoever is in the first slot. To continue it, everyone takes
 the same slot and faction as before.
 

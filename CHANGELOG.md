@@ -3,6 +3,12 @@
 What's new for players, newest first. While working, add to a "## Unreleased" section above the
 newest version. `dev/release.bat` turns that into the next version, and GitHub publishes it.
 
+## Unreleased
+
+- **Losing your commander in co-op costs more on higher difficulties.** Easy: that sector's rewards, as
+  before. Normal: half your RQ too. Hard: also your newest relic. A screen now tells you what you lost.
+- The panel at the top says when your commander fell, and that your team can still win.
+
 ## v0.2.0
 
 The run as it was planned: three acts, a route you choose, money, and up to eight players.

@@ -179,7 +179,7 @@ local function Fight(fight, stop, place, rolled)
     local rewarded = false
     for _, army in ipairs(Players) do
         local screen = Screens.Describe(army)
-        rewarded = rewarded or screen ~= nil and not screen.Map
+        rewarded = rewarded or Commander.IsAlive(army) and screen ~= nil and not screen.Map
     end
     local result = phase == 'lost' and 'LOST' or phase == 'sector' and 'no end' or rewarded and 'won' or 'failed'
     LOG(string.format('Requiem balance: act %d, %s: %s after %d s, lowest commander at %d%%. %s', Act, fight.id, result,

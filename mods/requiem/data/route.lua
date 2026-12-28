@@ -28,6 +28,16 @@ Pays = {
     boss = { rq = 120, bonus = 0, rewards = { 'module' } },
 }
 
+-- What a player loses with their commander, for each difficulty, while a teammate's still lives. The
+-- sector's rewards are gone in any case. Alone, or when everyone's is dead, the run is over instead.
+--   rq       this share of their RQ
+--   relics   this many of their newest relics
+Deaths = {
+    easy = { rq = 0, relics = 0 },
+    normal = { rq = 0.5, relics = 0 },
+    hard = { rq = 0.5, relics = 1 },
+}
+
 -- The merchant: how many of each he has, what a blueprint costs, and new stock.
 Shop = {
     stock = { { 'tech', 3 }, { 'relic', 2 }, { 'module', 1 }, { 'blueprint', 1 } },

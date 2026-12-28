@@ -182,7 +182,7 @@ There's **one opponent for every player**, up to eight. Each has an army, a base
 
 An opponent sends a wave about every half minute, and each is bigger than the last. Every third one comes from the side. An opponent whose factories are all destroyed sends no more.
 
-**Difficulty** is in the lobby's options. Easy has three quarters of the enemy, and Hard nearly a third more.
+**Difficulty** is in the lobby's options. Easy has three quarters of the enemy, and Hard nearly a third more. In [co-op](#co-op) it also decides what losing your commander costs.
 
 ## Co-op
 
@@ -191,7 +191,15 @@ An opponent sends a wave about every half minute, and each is bigger than the la
 - You can give RQ to another player at a merchant.
 - When a bonus goal drops a RAS fragment, everyone whose commander lives gets one.
 - More players means **more opponents, not tougher ones**. The opponents of a group are each a little weaker, down to about 80% with eight players.
-- If your commander dies while a teammate's survives, you miss that sector's rewards and RQ, and come back at the next gate. The run ends when every commander is down.
+- The run ends when every commander is down. If yours dies while a teammate's survives, you come back at the next gate, at a price that depends on the difficulty:
+
+| Difficulty | What losing your commander costs you |
+|---|---|
+| Easy | That sector's rewards and pay |
+| Normal | The same, and half your RQ |
+| Hard | The same as Normal, and your newest relic |
+
+RAS fragments are never taken, but a relic goes with the commander upgrade it gave.
 
 Sixteen players is a possible later goal. It would only work on RTS Core Engine: the original game allows 16 armies in total, enemies included.
 
@@ -223,9 +231,8 @@ None of this exists yet:
 
 ## Still undecided
 
-- Is the workshop the right choice to offer against the stop 4 merchant? It replaced a repair bay, which had no use once commanders arrived at full health.
-- Is missing one sector's rewards the right penalty for dying in co-op?
 - Should the commander keep its veterancy? It does now.
+- Are three fragments the right price for first-stage RAS?
 
 ## For contributors
 

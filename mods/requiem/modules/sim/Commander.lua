@@ -69,6 +69,17 @@ function GiveItem(army, upgrade)
     return true
 end
 
+--- Takes an item back: the next commander arrives without it.
+function TakeItem(army, upgrade)
+    local items = PlayerOf(army).Items
+    for i, owned in ipairs(items) do
+        if owned == upgrade then
+            table.remove(items, i)
+            return
+        end
+    end
+end
+
 --- A blueprint: this upgrade can be built during a sector. The next gate strips it.
 ---@return boolean given
 function GiveBlueprint(army, upgrade)
@@ -233,6 +244,12 @@ end
 function IsAlive(army)
     local unit = PlayerOf(army).Unit
     return unit ~= nil and not IsDestroyed(unit) and not unit.Dead
+end
+
+--- Whether the player had a commander here and lost it.
+---@return boolean
+function HasFallen(army)
+    return PlayerOf(army).Unit ~= nil and not IsAlive(army)
 end
 
 --- Notes what the commander keeps of a sector: its veterancy.

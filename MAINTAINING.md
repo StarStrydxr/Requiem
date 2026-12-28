@@ -94,7 +94,7 @@ The repository is laid out like a FAF vault (`mods/` and `maps/`), so the engine
 | `data/upgrades.lua` | Which commander upgrades are banned, allowed, or need fragments |
 | `data/bases.lua`, `modules.lua` | The starting base at each step, and what base modules change |
 | `data/tech.lua`, `relics.lua` | Technology, relics and commander items, with their prices |
-| `data/route.lua` | The shape of an act, what each kind of stop pays, and the merchant's stock |
+| `data/route.lua` | The shape of an act, what each kind of stop pays, what a death costs, and the merchant's stock |
 | `data/sectors.lua` | The fights, elites and bosses, and the bonus goals |
 | `data/events.lua` | The events |
 | `data/opponents.lua`, `enemies.lua` | Styles, wave sizes and difficulty, and which unit each faction uses |
@@ -106,6 +106,7 @@ The repository is laid out like a FAF vault (`mods/` and `maps/`), so the engine
 | `modules/sim/Base.lua`, `Modules.lua`, `Tech.lua`, `Relics.lua`, `Wallet.lua` | What each player has, and what it does |
 | `modules/sim/Goods.lua` | Everything that can be given to a player, asked for in one way |
 | `modules/sim/Rewards.lua`, `Shop.lua`, `Workshop.lua`, `Events.lua` | The screens that give it |
+| `modules/sim/Deaths.lua` | What losing a commander takes, and the screen that says so |
 | `modules/sim/Save.lua` | Packing a run, and checking one that comes back |
 | `modules/sim/Random.lua` | The mod's only source of random numbers |
 | `modules/sim/Log.lua`, `Debug.lua` | The log, the debug commands, and the checks after a gate |
@@ -224,6 +225,10 @@ What a player holds on reaching a merchant in act 1, with nothing spent:
 The aim is **one or two purchases per merchant**. If playtesters regularly buy three things, raise prices before cutting income, because small payouts feel worse than high prices.
 
 Boss RQ is spent in the next act, so acts 2 and 3 start 120 richer.
+
+### Losing a commander in co-op
+
+`Deaths` in `data/route.lua` says what each difficulty takes: a share of the player's RQ, and how many of their newest relics. The sector's rewards are gone on all of them. Each difficulty has to cost more than the one below it, and `tests/run.py` checks that. The lobby's texts, the README's table and `dev/READ ME FIRST.txt` name the costs too.
 
 ### The base
 
@@ -461,8 +466,9 @@ Add a line whenever a rule changes, so nobody reopens it by accident.
 | 2026-12-28 | Blueprints can unlock banned upgrades for building during a sector | Owner's decision |
 | 2026-12-28 | Teleport and cloak join the banned starting upgrades. T3 engineering doesn't | Owner's decision |
 | 2026-12-28 | Commander damage doesn't carry over between sectors | Owner's decision |
-| 2026-12-28 | A workshop replaces the repair bay, and the merchant doesn't sell healing | Proposed: healing has no use at full health |
-| 2026-12-28 | Dying in co-op costs that sector's rewards, not health | Proposed, for the same reason |
+| 2026-12-28 | A workshop replaces the repair bay, and the merchant doesn't sell healing | Owner's decision. Healing has no use at full health |
+| 2026-12-28 | Dying in co-op costs that sector's rewards on Easy, something more on Normal, and something more again on Hard | Owner's decision |
+| 2026-12-28 | The something is half the player's RQ on Normal, and their newest relic too on Hard | Proposed, not confirmed |
 | 2026-12-28 | Three fragments for RAS, from elite bonus goals only | Proposed, not confirmed |
 | 2026-12-28 | The mod is called Requiem | Owner's decision |
 | 2026-12-28 | One act is one game session | Mods don't load in the main menu, and leaving a game ends the co-op connection |

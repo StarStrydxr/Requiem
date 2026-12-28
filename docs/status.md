@@ -10,6 +10,7 @@ What's built, what has been shown to work, and what to do next. Update it with e
 - [x] Five fights, three elites and three bosses, with bonus goals
 - [x] RQ, 15 technologies, 15 relics, 7 base modules, blueprints and RAS fragments
 - [x] Three difficulties, and strength that follows the number of players
+- [x] A price for losing your commander in co-op, which grows with the difficulty
 - [x] Saving after every stop, and continuing in the same act or the next
 - [x] A debug panel, a log to follow a run from, and checks after every gate
 - [x] Releases that GitHub tests and publishes by itself

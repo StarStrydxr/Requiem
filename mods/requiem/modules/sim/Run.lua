@@ -14,6 +14,7 @@
 
 local Base = import('/mods/requiem/modules/sim/Base.lua')
 local Commander = import('/mods/requiem/modules/sim/Commander.lua')
+local Deaths = import('/mods/requiem/modules/sim/Deaths.lua')
 local Enemies = import('/mods/requiem/modules/sim/Enemies.lua')
 local Events = import('/mods/requiem/modules/sim/Events.lua')
 local Game = import('/lua/game.lua')
@@ -100,6 +101,7 @@ function SyncRun()
             Rq = Wallet.Of(army),
             Fragments = Commander.Pack(army).Fragments,
             Locked = Commander.Locked(army),
+            Fallen = Commander.HasFallen(army),
         }
     end
     Sync.Requiem = {
@@ -265,6 +267,11 @@ function EndSector(outcome)
     Now.Phase = 'stop'
     if outcome == 'won' then
         PayAll(survivors)
+    end
+    for _, army in ipairs(Playing()) do
+        if not Commander.IsAlive(army) then
+            Screens.Show(army, Deaths.Screen(army, Now.Difficulty))
+        end
     end
 end
 

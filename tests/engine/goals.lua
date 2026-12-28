@@ -11,6 +11,7 @@ local Route = import('/mods/requiem/modules/sim/Route.lua')
 local Run = import('/mods/requiem/modules/sim/Run.lua')
 local Screens = import('/mods/requiem/modules/sim/Screens.lua')
 local Sector = import('/mods/requiem/modules/sim/Sector.lua')
+local Wallet = import('/mods/requiem/modules/sim/Wallet.lua')
 
 local Act = Run.State().Act
 local Players = Run.Players()
@@ -123,6 +124,46 @@ local function CheckRelics()
     Check('long sights', math.abs(barrel:GetMaxRadius() - barrel.Blueprint.MaxRadius * 1.25) < 0.01)
 end
 
+--- Whether a player's next commander arrives with the gun relic's upgrade. The elites before this may
+--- have given them first-stage RAS too.
+local function StartsWithGun(army)
+    local gun = Relics.Find('gun').item[Commander.UnitIdOf(army)]
+    for _, upgrade in ipairs(Commander.StartingUpgrades(army)) do
+        if upgrade == gun then
+            return true
+        end
+    end
+    return false
+end
+
+--- The second player's commander dies and the first one's wins, on every difficulty.
+local function CheckDeaths()
+    local army = Players[2]
+    local before = Run.State().Difficulty
+    for _, expected in ipairs({ { 'easy', 100, true }, { 'normal', 50, true }, { 'hard', 50, false } }) do
+        Run.State().Difficulty = expected[1]
+        Wallet.Set(army, 100)
+        Relics.Give(army, 'gun')
+        GoTo(Data.Fights[1])
+        WaitSeconds(2)
+        Check('it arrives with its gun', StartsWithGun(army))
+        Commander.UnitOf(army):Kill()
+        WaitSeconds(2)
+        Check('the run knows who fell', Commander.HasFallen(army) and not Commander.HasFallen(Army))
+        Run.EndSector('won')
+        WaitSeconds(1)
+        local screen = Screens.Describe(army)
+        Check(expected[1] .. ': the player is told', screen and screen.Title == 'Your commander fell')
+        Check(expected[1] .. ': RQ', Wallet.Of(army) == expected[2])
+        Check(expected[1] .. ': relic', Relics.Has(army, 'gun') == expected[3])
+        Check(expected[1] .. ': the other is paid and rewarded', Screens.Describe(Army).Title == 'Choose a technology')
+    end
+    Run.State().Difficulty = before
+    GoTo(Data.Fights[1])
+    WaitSeconds(2)
+    Check('a new commander arrived, without what was lost', Commander.IsAlive(army) and not StartsWithGun(army))
+end
+
 ForkThread(function()
     WaitSeconds(4)
     CheckRelics()
@@ -149,6 +190,7 @@ ForkThread(function()
             WaitSeconds(2)
         end
     end
+    CheckDeaths()
     for number, army in ipairs(Players) do
         Check('the run goes on while somebody lives', Phase() == 'sector')
         Commander.UnitOf(army):Kill()

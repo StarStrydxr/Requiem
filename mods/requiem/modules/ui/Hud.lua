@@ -71,14 +71,15 @@ end
 
 local Phases = {}
 
-function Phases.sector(run)
+function Phases.sector(run, player)
     local fight = run.Fight
     local colour = fight.BonusState == 'done' and Style.Green or fight.BonusState == 'failed' and Style.Red or Style.Grey
-    Set(fight.Text .. (Place and '  (Click to see where.)' or ''), fight.Goal, Style.Yellow, fight.Bonus, colour)
+    local text = player and player.Fallen and 'Your commander fell. Your team can still win this.' or fight.Text
+    Set(text .. (Place and '  (Click to see where.)' or ''), fight.Goal, Style.Yellow, fight.Bonus, colour)
 end
 
 function Phases.stop(run, player)
-    Set('Your commander is safe.', player and not player.Screen and Waiting(run) or Kinds[run.Kind].name, Style.Green)
+    Set(player and player.Fallen and 'A new commander arrives at the next gate.' or 'Your commander is safe.', player and not player.Screen and Waiting(run) or Kinds[run.Kind].name, Style.Green)
 end
 
 function Phases.route(run, player)

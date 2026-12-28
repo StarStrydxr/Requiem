@@ -14,12 +14,12 @@ AIOpts = {
     {
         default = 2,
         label = 'Requiem: difficulty',
-        help = 'How strong the enemy is.',
+        help = 'How strong the enemy is, and what it costs in co-op to lose your commander.',
         key = 'RequiemDifficulty',
         values = {
-            { text = 'Easy', help = 'Three quarters of the enemy.', key = 'easy' },
-            { text = 'Normal', help = 'The enemy as intended.', key = 'normal' },
-            { text = 'Hard', help = 'Nearly a third more enemy.', key = 'hard' },
+            { text = 'Easy', help = "Three quarters of the enemy. Losing your commander costs that sector's rewards.", key = 'easy' },
+            { text = 'Normal', help = 'The enemy as intended. Losing your commander also costs half your RQ.', key = 'normal' },
+            { text = 'Hard', help = 'Nearly a third more enemy. Losing your commander also costs half your RQ and your newest relic.', key = 'hard' },
         },
     },
     {
