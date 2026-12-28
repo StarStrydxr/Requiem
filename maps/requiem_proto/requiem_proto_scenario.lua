@@ -4,7 +4,7 @@
 version = 3
 ScenarioInfo = {
     name = "Requiem prototype",
-    description = "For developing the Requiem mod. Needs the mod switched on.",
+    description = "Five sectors in a row, for developing the Requiem mod. Turn the mod on in the lobby. One player.",
     type = 'skirmish',
     starts = true,
     preview = '',
@@ -21,6 +21,8 @@ ScenarioInfo = {
                 { name = 'FFA', armies = {'ARMY_1','ARMY_2',} },
             },
             customprops = {
+                -- The enemy (modules/sim/Enemies.lua).
+                ['ExtraArmies'] = STRING( 'REQUIEM' ),
             },
         },
     }}

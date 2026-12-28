@@ -2,26 +2,31 @@
 
 **The question it answers:** is one short sector fun by itself?
 
-One map (`maps/requiem_proto`), UEF only, one player. Four fights and a boss, one after another, with no choice of route. It's done when somebody who hasn't seen it finishes a run and wants another go.
+One map (`maps/requiem_proto`), one player. Four fights and a boss, one after another, with no choice of route. It's done when somebody who hasn't seen it finishes a run and wants another go.
 
-## Ready
+## Built
 
-- [x] The mod loads, and only acts on its own maps
-- [x] The commander's upgrade rules, with tests
-- [x] The first base is placed at the start
+- [x] The mod loads like any other, and only acts on its own maps
+- [x] The gate: everything is removed, the playable area moves, and a new commander and base arrive
+- [x] Five sectors with four kinds of goal: hold out, destroy, hunt, protect
+- [x] Waves that grow and come from different sides
+- [x] Losing: the commander dies, or what you protect does
+- [x] One of three technologies, then one of three relics, after each fight. 12 technologies and 11 relics
+- [x] The build menu hides locked units and upgrades
+- [x] A debug panel, a log to follow a run from, and checks after every gate
 
-None of these has been seen in the game yet. Run `dev\play.bat` before building on them, and compare it with "What you should see now" in [MAINTAINING.md](../MAINTAINING.md#running-it).
+`tests/engine.py` runs all of this on RTS Core Engine, for all four factions. That shows it works, not that it's any good.
 
-## To do, in this order
+## To do
 
-1. **Prove a gate works.** After 60 seconds, remove everything the player has, move the playable area to another start position on the map, and give them a new commander and base there. Do it twice in a row. Most of the design rests on this, so try it before anything else.
-2. **One fight, start to finish.** "Hold out for five minutes" against waves from army 2, using `Timer` in `/lua/SimObjectives.lua`. Then the gate.
-3. **Losing.** The run ends when the commander dies.
-4. **Three more fights and a boss.** Destroy a base, kill a target, protect something, and one large enemy for the boss.
-5. **Pick one of three.** A reward screen after each fight. About 12 technologies and 10 relics, some of them commander items.
-6. **Hide locked upgrades** in the build menu.
-7. **Give it to someone** who hasn't heard the idea, and watch without helping.
+1. **Play it through, twice.** Write down where it drags, where it's hopeless, and which rewards you never want. The numbers to change are in `mods/requiem/data/`.
+2. **Try it on the FAF client.** Nothing has been run there yet.
+3. **Give it to someone** who hasn't heard the idea, with debugging off, and watch without helping.
+
+### What to look at first
+
+With no orders at all, a UEF commander got through the first sector with just under half its health, and died after 3 to 5 minutes in each of the others. So the pressure is real, but nobody has yet measured how much a normal player has to spare.
 
 ## Not in step 1
 
-RQ and the merchant, base modules, blueprints, RAS fragments, the route map, other factions, co-op, saving, difficulty, and custom units. Write ideas for these down, and leave them there.
+RQ and the merchant, base modules, blueprints, RAS fragments, the route map, co-op, saving, difficulty, and custom units. Write ideas for these down, and leave them there.

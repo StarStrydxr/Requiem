@@ -6,7 +6,7 @@
     python tests/run.py --fa DIR   # beside this repository (../fa), or where --fa says
 
 It runs the mod's real Lua files in Lua 5.1 with stand-ins for the few game functions they call.
-It can't show that the game does what we expect of it: play for that (MAINTAINING.md, "Testing").
+It can't show that the game does what we expect of it. tests/engine.py does that, in the real engine.
 """
 import argparse
 import re
@@ -62,10 +62,13 @@ ENHANCEMENTS = """{
 
 
 def game():
-    """A Lua state with the game's `import`, reading /mods/requiem from this repository."""
+    """A Lua state with the game's `import`, reading /mods/requiem from this repository.
+
+    The game's own modules (/lua/...) are empty in it.
+    """
     lua = lua51.LuaRuntime(unpack_returned_tuples=True)
     g = lua.globals()
-    g.read_file = lambda path: (REPO / path.lstrip("/")).read_text(encoding="utf-8")
+    g.read_file = lambda path: (REPO / path.lstrip("/")).read_text(encoding="utf-8") if path.startswith("/mods/") else ""
     lua.execute("""
         local modules = {}
         function import(path)
@@ -79,6 +82,8 @@ def game():
         Warnings, Logs = {}, {}
         function WARN(text) table.insert(Warnings, text) end
         function LOG(text) table.insert(Logs, text) end
+        function GetGameTimeSeconds() return 83 end
+        function BuffBlueprint() end
         function ClassUnit(base)
             return function(class) return setmetatable(class, { __index = base }) end
         end
@@ -184,6 +189,16 @@ class CommanderRules(unittest.TestCase):
             self.commander.GiveItem(1, "url0001", second)
             self.assertEqual(self.starts("url0001"), ["StealthGenerator", "FAF_SelfRepairSystem"], first)
 
+    def test_offers_leave_out_what_would_take_an_items_slot(self):
+        self.commander.GiveItem(1, "uel0001", "DamageStabilization")
+        fits = lambda upgrade: self.commander.Fits(1, self.enhancements["uel0001"], upgrade)
+        self.assertFalse(fits("AdvancedEngineering"), "both are on the left arm")
+        self.assertTrue(fits("HeavyAntiMatterCannon"))
+        self.assertFalse(fits("SomethingElse"))
+        self.commander.StartRun()
+        self.commander.GiveItem(1, "uel0001", "AdvancedEngineering")
+        self.assertTrue(self.commander.Fits(1, self.enhancements["uel0001"], "T3Engineering"), "it builds on the item")
+
     def test_removing_and_computer_players_are_left_alone(self):
         self.assertTrue(self.may_build("uel0001", "ShieldRemove"))
         self.assertTrue(self.may_build("uel0001", "Shield", brain="AI"))
@@ -213,44 +228,170 @@ class Hooks(unittest.TestCase):
         self.assertEqual(list(lua.globals().Began.values()), ["Shield"])
         self.assertEqual(list(lua.globals().Failed.values()), ["HeavyAntiMatterCannon"])
 
-    def start(self, scenario, refuse=""):
+    def begin(self, scenario):
+        """Starts a game the way the engine does, and returns what happened in which order."""
         lua = game()
-        lua.execute(f"ScenarioInfo, Refuse, Made, Order = {scenario}, '{refuse}', {{}}, {{}}")
+        lua.execute(f"ScenarioInfo, Order = {scenario}, {{}}")
         lua.execute("""
-            local function brain(kind, faction)
-                local function make(self, id, x, z)
-                    if id == Refuse then return nil end
-                    table.insert(Made, id)
-                    return {}
-                end
-                return { BrainType = kind, Nickname = kind .. faction, CreateUnitNearSpot = make,
-                    CreateResourceBuildingNearest = make, GetArmyStartPos = function() return 10, 20 end,
-                    GetFactionIndex = function() return faction end }
+            function ShouldCreateInitialArmyUnits() return true end
+            function BeginSession()
+                table.insert(Order, 'game ' .. tostring(ShouldCreateInitialArmyUnits()) .. ' ' .. ScenarioInfo.Options.Victory)
             end
-            ArmyBrains = { brain('Human', 3), brain('AI', 1) }
-            function BeginSession() table.insert(Order, 'game') end
+            import('/mods/requiem/modules/sim/Run.lua').Start = function(info) table.insert(Order, 'run ' .. info.act) end
         """)
         hook(lua, "simInit.lua")
         lua.globals().BeginSession()
-        return lua.globals()
+        self.assertTrue(lua.globals().ShouldCreateInitialArmyUnits(), "as it was")
+        return list(lua.globals().Order.values())
 
     def test_a_requiem_map_starts_a_run(self):
-        g = self.start("{ requiem = { act = 1 } }")
-        made = list(g.Made.values())
-        self.assertEqual(len(made), 11)
-        self.assertEqual(made.count("urb1103"), 4, "Cybran mexes, for the human player only")
-        self.assertIn("base of 11 units", g.Logs[1])
-        self.assertEqual(len(list(g.Warnings)), 0)
-
-    def test_a_part_that_does_not_fit_is_reported(self):
-        g = self.start("{ requiem = { act = 1 } }", refuse="urb0101")
-        self.assertIn("landFactory", g.Warnings[1])
-        self.assertIn("base of 10 units", g.Logs[1])
+        """The run makes the commanders, and it decides when the game is over."""
+        self.assertEqual(self.begin("{ Options = { Victory = 'demoralization' }, requiem = { act = 1 } }"), ["game false sandbox", "run 1"])
 
     def test_another_map_plays_as_usual(self):
-        g = self.start("{}")
-        self.assertEqual(list(g.Order.values()), ["game"])
-        self.assertEqual(len(list(g.Made)), 0)
+        self.assertEqual(self.begin("{ Options = { Victory = 'demoralization' } }"), ["game true demoralization"])
+
+    def test_nobody_can_act_for_another_army(self):
+        lua = game()
+        lua.execute("""
+            Callbacks, Asked, ScenarioInfo, Source = {}, {}, { requiem = {} }, 2
+            function GetCurrentCommandSourceArmy() return Source end
+            local rewards = import('/mods/requiem/modules/sim/Rewards.lua')
+            rewards.Pick = function(army, number, choice) table.insert(Asked, army) return false end
+        """)
+        hook(lua, "SimCallbacks.lua")
+        lua.execute("Callbacks.RequiemPick({ Number = 1, Choice = 1, Army = 1, From = 1 })")
+        lua.execute("Source = nil Callbacks.RequiemPick({ Number = 1, Choice = 1 }) Callbacks.RequiemPick(nil)")
+        self.assertEqual(list(lua.globals().Asked.values()), [2])
+
+
+class Randomness(unittest.TestCase):
+    def setUp(self):
+        self.lua, self.random = load("modules/sim/Random.lua")
+
+    def rolls(self, seed, count=30, sides=6):
+        self.random.Seed(seed)
+        return [self.random.Whole(sides) for _ in range(count)]
+
+    def test_a_seed_always_gives_the_same_rolls(self):
+        self.assertEqual(self.rolls(1234), self.rolls(1234))
+        self.assertNotEqual(self.rolls(1234), self.rolls(1235))
+
+    def test_every_side_comes_up_about_as_often(self):
+        for seed in (1, 77, 30000):
+            rolls = self.rolls(seed, 6000)
+            self.assertEqual(set(rolls), set(range(1, 7)))
+            for side in range(1, 7):
+                self.assertAlmostEqual(rolls.count(side), 1000, delta=150)
+
+    def test_first_rolls_differ_between_seeds(self):
+        self.assertEqual({self.rolls(seed, 1)[0] for seed in range(1, 60)}, set(range(1, 7)))
+
+    def test_it_stays_within_the_original_games_whole_numbers(self):
+        code = (MOD / "modules/sim/Random.lua").read_text(encoding="utf-8")
+        for factor, modulus in re.findall(r"math\.mod\((\d+) \* \w, (\d+)\)", code):
+            self.assertLess(int(factor) * int(modulus), 2 ** 24)
+
+    def test_some_never_repeats(self):
+        self.random.Seed(5)
+        picked = list(self.random.Some(self.lua.eval("{ 'a', 'b', 'c', 'd' }"), 3).values())
+        self.assertEqual(len(set(picked)), 3)
+        self.assertEqual(len(list(self.random.Some(self.lua.eval("{ 'a' }"), 3))), 1)
+
+
+class Content(unittest.TestCase):
+    def setUp(self):
+        self.tech = list(load("data/tech.lua")[1].Technologies.values())
+        self.relics = list(load("data/relics.lua")[1].Relics.values())
+        self.units = load("data/enemies.lua")[1].Units
+        self.data = load("data/sectors.lua")[1]
+        self.sectors = list(self.data.Sectors.values())
+
+    def test_ids_are_unique(self):
+        for entries in (self.tech, self.relics, self.sectors):
+            ids = [entry.id for entry in entries]
+            self.assertEqual(len(ids), len(set(ids)))
+
+    def test_what_a_technology_needs_can_be_had(self):
+        ids = {entry.id for entry in self.tech + self.relics}
+        for technology in self.tech:
+            for need in (technology.needs or {}).values():
+                self.assertIn(need, ids, technology.id)
+
+    def test_relics_only_give_upgrades_that_may_be_given(self):
+        rules = load("data/upgrades.lua")[1].Upgrades
+        for relic in self.relics:
+            self.assertEqual(sum(bool(part) for part in (relic.buff, relic.item, relic.effect)), 1, relic.id)
+            self.assertEqual(bool(relic.buff), bool(relic.on), relic.id)
+            for unit, upgrade in (relic.item or {}).items():
+                self.assertEqual(rules[unit][upgrade], "start", relic.id)
+
+    def test_every_enemy_exists_for_all_four_factions(self):
+        for kind, ids in self.units.items():
+            self.assertEqual(len(list(ids)), 4, kind)
+        for sector in self.sectors:
+            used = [part[1] for part in [*sector.waves.values(), *(sector.base or {}).values()]]
+            if sector.target:
+                used += [sector.target.unit, *(guard[1] for guard in sector.target.guards.values())]
+                self.assertIn(sector.target.upgrade, {None, *(relic.id for relic in self.relics if relic.item)})
+            for kind in used:
+                self.assertIsNotNone(self.units[kind], (sector.id, kind))
+
+    def test_enemies_arrive_inside_the_sector(self):
+        for sector in self.sectors:
+            for entry in sector.entries.values():
+                away = max(abs(entry[1] - sector.at[1]), abs(entry[2] - sector.at[2]))
+                self.assertLess(away, self.data.Reach - 10, sector.id)
+                self.assertGreater(away, 60, sector.id)
+
+    def test_only_the_boss_pays_nothing(self):
+        self.assertEqual([bool(sector.boss) for sector in self.sectors], [False] * 4 + [True])
+        for sector in self.sectors:
+            self.assertEqual(len(list(sector.rewards)) == 0, bool(sector.boss), sector.id)
+
+    def test_waves_grow(self):
+        lua, enemies = load("modules/sim/Enemies.lua")
+        waves = lua.eval("{ { 'scout', 1, 0, 1 }, { 'tank', 3, 1, 1 }, { 'artillery', 1, 0.5, 4 } }")
+        wave = lambda number: [(part[1], part[2]) for part in enemies.WaveAt(waves, number).values()]
+        self.assertEqual(wave(1), [("scout", 1), ("tank", 3)])
+        self.assertEqual(wave(6), [("scout", 1), ("tank", 8), ("artillery", 2)])
+
+
+class Rewards(unittest.TestCase):
+    def setUp(self):
+        self.lua = game()
+        self.lua.execute("""
+            Given = {}
+            for _, name in ipairs({ 'Tech', 'Relics' }) do
+                local module = import('/mods/requiem/modules/sim/' .. name .. '.lua')
+                module.Available = function(army) return Offered[name] end
+                module.Give = function(army, id) table.insert(Given, id) end
+            end
+            Offered = { Tech = { 'air', 'artillery', 'anti_air', 't2_mex' }, Relics = { 'plating', 'gun' } }
+        """)
+        self.rewards = self.lua.eval("import")("/mods/requiem/modules/sim/Rewards.lua")
+        self.rewards.StartRun()
+
+    def test_one_of_three_then_the_next_kind(self):
+        self.rewards.Offer(1, self.lua.eval("{ 'tech', 'relic' }"))
+        first = self.rewards.Describe(1)
+        self.assertEqual(len(list(first.Choices)), 3)
+        self.assertFalse(self.rewards.AllPicked(self.lua.eval("{ 1 }")))
+        for number, choice in ((first.Number, 4), (first.Number, 0), (first.Number, "1"), (first.Number + 1, 1), (None, 1), (first.Number, None)):
+            self.assertFalse(self.rewards.Pick(1, number, choice), (number, choice))
+        self.assertFalse(self.rewards.Pick(2, first.Number, 1), "somebody else's")
+        self.assertTrue(self.rewards.Pick(1, first.Number, 2))
+        self.assertFalse(self.rewards.Pick(1, first.Number, 2), "twice")
+        second = self.rewards.Describe(1)
+        self.assertEqual(len(list(second.Choices)), 2, "there are only two left")
+        self.assertTrue(self.rewards.Pick(1, second.Number, 1))
+        self.assertTrue(self.rewards.AllPicked(self.lua.eval("{ 1 }")))
+        self.assertEqual(len(list(self.lua.globals().Given)), 2)
+
+    def test_nothing_left_to_offer(self):
+        self.lua.execute("Offered = { Tech = {}, Relics = {} }")
+        self.rewards.Offer(1, self.lua.eval("{ 'tech', 'relic' }"))
+        self.assertIsNone(self.rewards.Describe(1))
 
 
 class Bases(unittest.TestCase):
@@ -279,9 +420,36 @@ class Files(unittest.TestCase):
             code = re.sub(r"--\[\[.*?\]\]|--[^\n]*|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"", "", path.read_text(encoding="utf-8"), flags=re.S)
             self.assertNotRegex(code, r"[#%]", path.name)
 
-    def test_play_bat_runs_this_mod(self):
+    def test_faf_would_load_the_folders(self):
+        """What FAF's init file asks of a map folder, and the lobby of a mod."""
+        self.assertTrue((MOD / "mod_info.lua").is_file())
+        for folder in (REPO / "maps").iterdir():
+            for ending in (".scmap", "_save.lua", "_scenario.lua", "_script.lua"):
+                self.assertTrue((folder / (folder.name + ending)).is_file(), folder.name + ending)
+
+    def test_the_installer_knows_its_own_copies(self):
+        """dev/requiem.ps1 only replaces a folder that has these texts in it."""
+        script = (REPO / "dev" / "requiem.ps1").read_text(encoding="utf-8")
+        for file, text in re.findall(r"'([\w.]+\.lua)' '([^']+)'", script):
+            found = next(iter([*MOD.rglob(file), *(REPO / "maps").rglob(file)]))
+            self.assertIn(text, found.read_text(encoding="utf-8"), file)
+
+    def test_the_map_script_knows_the_mod(self):
         uid = re.search(r'uid = "([^"]+)"', (MOD / "mod_info.lua").read_text(encoding="utf-8"))[1]
-        self.assertIn(f"--mod {uid} ", (REPO / "dev" / "play.bat").read_text(encoding="utf-8"))
+        for path in (REPO / "maps").rglob("*_script.lua"):
+            self.assertIn(uid, path.read_text(encoding="utf-8"), path.name)
+
+    def test_every_debug_button_does_something(self):
+        panel = (MOD / "modules/ui/Debug.lua").read_text(encoding="utf-8")
+        buttons = set(re.findall(r"^    \{ '[^']+', '(\w+)' \},$", panel, re.M)) | set(re.findall(r"Gifts\(\w+, '(\w+)'\)", panel))
+        commands = set(re.findall(r"^function Commands\.(\w+)", (MOD / "modules/sim/Debug.lua").read_text(encoding="utf-8"), re.M))
+        self.assertGreater(len(buttons), 10)
+        self.assertEqual(buttons, commands)
+
+    def test_every_import_of_our_own_exists(self):
+        for path in [*MOD.rglob("*.lua"), *(REPO / "tests").rglob("*.lua")]:
+            for file in re.findall(r"import\('(/mods/requiem/[^']+)'\)", path.read_text(encoding="utf-8")):
+                self.assertTrue((REPO / file.lstrip("/")).is_file(), f"{path.name}: {file}")
 
 
 class Fa(unittest.TestCase):
@@ -327,6 +495,11 @@ class Fa(unittest.TestCase):
                 while rule == "start" and first:
                     self.assertEqual(data.Upgrades[unit][first], "start", (unit, upgrade, first))
                     first = needs[first]
+
+    def test_enemies_exist(self):
+        for ids in load("data/enemies.lua")[1].Units.values():
+            for unit in ids.values():
+                self.blueprint(unit)
 
     def test_base_parts_exist_and_cost_what_we_say(self):
         _, base = load("modules/sim/Base.lua")

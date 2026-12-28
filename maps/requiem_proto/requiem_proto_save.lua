@@ -1,0 +1,2 @@
+-- Not used: FAF only loads a map folder that has one of these (see requiem_proto.scmap).
+-- requiem_proto_scenario.lua names the real one, which is Seton's Clutch's.

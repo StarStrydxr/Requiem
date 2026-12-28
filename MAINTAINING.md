@@ -2,7 +2,7 @@
 
 For whoever looks after the mod. Players want the [README](README.md), which also defines the terms used here.
 
-> **Status: just started.** The code that exists is marked in [Files](#files). The rest of this page is the plan it should follow. Both were checked against FAF's Lua (tag 3841) and the RTS Core Engine source on 28 December 2026, but nothing has been run in a game yet. When code and this page disagree, fix whichever is wrong in the same change.
+> **Status: the step 1 prototype works** on RTS Core Engine 0.5.8 with FAF 3841 (28 December 2026). The FAF client hasn't been tried. [Files](#files) marks what exists. The rest of this page is the plan it should follow. When code and this page disagree, fix whichever is wrong in the same change.
 
 | If you want to | Go to |
 |---|---|
@@ -11,7 +11,7 @@ For whoever looks after the mod. Players want the [README](README.md), which als
 | Change prices, income or the starting base | [Balance numbers](#balance-numbers) |
 | Know what breaks when FAF updates | [What it relies on](#what-it-relies-on) |
 | Avoid desyncs | [Co-op rules for code](#co-op-rules-for-code) |
-| Run, test or release it | [Running it](#running-it), [Testing](#testing), [Releasing](#releasing) |
+| Run, debug, test or release it | [Running it](#running-it), [Debugging](#debugging), [Testing](#testing), [Releasing](#releasing) |
 | See what's next and what's unproven | [docs/step-1.md](docs/step-1.md), [Unproven parts](#unproven-parts), [Build order](#build-order) |
 
 ## How it works
@@ -27,12 +27,28 @@ It works this way because of two limits:
 
 So players only return to the lobby between acts.
 
+### What drives a run
+
+`modules/sim/Run.lua` is a state machine. One thread calls `Update` once a second, and nothing it calls may wait:
+
+| Phase | What's going on | What comes next |
+|---|---|---|
+| `sector` | `Sector.lua` checks the goal and sends waves | `reward`, or `won` after the last sector, or `lost` |
+| `reward` | Each player picks (`Rewards.lua`) | `gate`, once everyone has |
+| `gate` | A countdown | `moving` |
+| `moving` | One second with nothing on the map | `sector` |
+| `won`, `lost` | The result is on screen | The score screen |
+
+Because nothing waits, each second runs inside `pcall`. An error is logged and the run goes on, instead of the thread dying and the game standing still. After ten failures in a row it gives up and says so.
+
+A map starts a run by having a `requiem = { act = 1 }` table in its scenario file. It also needs an enemy army called `REQUIEM`, which `ExtraArmies` in the same file adds. The mod sets the victory condition, prebuilt units and no-rush itself, whatever the lobby says. With the mod switched on, every other map plays as usual.
+
 ### What happens at a gate
 
-1. The sector's main goal ends. The sim pays RQ and offers rewards.
+1. The sector's main goal ends. Commanders can't be hurt any more. The sim pays RQ and offers rewards.
 2. Each player picks. Everyone votes on the next stop.
 3. The sim notes each commander's veterancy, then removes all of that player's units with `Destroy()`. Use `Destroy()`, not `Kill()`, so commanders don't explode.
-4. The playable area moves to the new sector.
+4. A second later, the playable area moves to the new sector. In the same second, new buildings would touch old ones that are half gone, which FAF's adjacency code can't handle.
 5. For each player, the sim creates a **new** commander at full health with the saved veterancy, then gives it the starting upgrades that player owns.
 6. The sim places each player's base and starts the goals.
 7. The interface saves the run.
@@ -61,30 +77,34 @@ The repository is laid out like a FAF vault (`mods/` and `maps/`), so the engine
 | `mod_info.lua` | Name, version and `uid` | Yes |
 | `data/upgrades.lua` | Which commander upgrades are banned, allowed, or need fragments | Yes |
 | `data/bases.lua` | The starting base at each step, per faction | Yes |
-| `data/sectors.lua` | Goals, bonus goals and enemies | Step 1 |
-| `data/tech.lua`, `relics.lua` | Technology, relics and commander items | Step 1 |
+| `data/sectors.lua` | The sectors: goals, places, waves, rewards | The prototype's five |
+| `data/enemies.lua` | Which units the enemy's tanks, factories and so on are, per faction | Yes |
+| `data/tech.lua`, `relics.lua` | Technology, relics and commander items | Yes |
 | `data/modules.lua`, `prices.lua` | Base modules, RQ income and prices | Step 2 |
 | `data/difficulty.lua` | Difficulty, modifiers and player scaling | Step 3 |
-| `modules/sim/Run.lua` | The run's state, saving and loading | Starts a run, nothing more |
-| `modules/sim/Commander.lua` | Starting upgrades, blueprints, fragments, what may be built | The rules, without the gate |
+| `modules/sim/Run.lua` | The run's phases, gates, and what the interface is told | Yes. Saving is step 4 |
+| `modules/sim/Sector.lua` | One sector: its goal and its clock | Yes |
+| `modules/sim/Enemies.lua` | The enemy army: placing it, waves, orders | Yes |
+| `modules/sim/Commander.lua` | Starting upgrades, blueprints, fragments, what may be built, gating in | Yes. Nothing gives blueprints or fragments yet |
 | `modules/sim/Base.lua` | Placing the base | Yes, without modules |
-| `modules/sim/Sector.lua`, `Enemies.lua` | Starting and ending a sector, waves and enemy bases | Step 1 |
-| `modules/sim/Random.lua` | The mod's only source of random numbers | Step 1 |
-| `modules/sim/Rewards.lua` | Offering and giving rewards | Step 1 |
+| `modules/sim/Tech.lua`, `Relics.lua` | Who owns what, and what it does | Yes |
+| `modules/sim/Rewards.lua` | Offers and picks | Yes |
+| `modules/sim/Random.lua` | The mod's only source of random numbers | Yes |
+| `modules/sim/Log.lua`, `Debug.lua` | The log, the debug commands, and the checks after a gate | Yes |
 | `modules/sim/Shop.lua` | The merchant | Step 2 |
 | `modules/sim/Route.lua` | Building the route, votes | Step 4 |
-| `modules/ui/` | The screens: rewards, merchant, route map, saving | From step 1 |
-| `hook/lua/` | The few places FAF's own files are extended | `simInit.lua`, `sim/units/ACUUnit.lua` |
-| `lua/AI/LobbyOptions/lobbyoptions.lua` | The mod's lobby settings | Step 3 |
+| `modules/ui/` | The panel at the top, the reward cards, the debug panel | Yes |
+| `hook/lua/` | The few places FAF's own files are extended | `simInit`, `SimCallbacks`, `ACUUnit`, `gamemain` |
+| `lua/AI/LobbyOptions/lobbyoptions.lua` | The mod's lobby settings | Debugging |
 | **`maps/requiem_proto/`** | The prototype's map. Borrows Seton's Clutch from your own copy of the game | Yes |
 | **`tests/run.py`** | Checks the rules and data without the game | Yes |
-| **`dev/play.bat`** | Plays the prototype | Yes |
+| **`tests/engine.py`**, `tests/engine/` | Plays whole runs in the real engine | Yes |
+| **`dev/install.bat`** | Copies the mod and map to where the game looks for them | Yes |
+| **`dev/play.bat`** | Does that, then starts the prototype on your engine | Yes |
 
 Released maps will be folders of their own (`requiem_act1.v0001`), uploaded separately.
 
 Keep rules out of `data/` and numbers out of `modules/`. Someone balancing the game shouldn't need to read code.
-
-A map starts a run by having a `requiem = { act = 1 }` table in its scenario file. With the mod switched on, every other map plays as usual.
 
 ## The rules that must hold
 
@@ -104,7 +124,7 @@ An upgrade that isn't listed can't be given or built, so one that FAF adds stays
 
 **Building upgrades needs our own check.** FAF's `RestrictEnhancements` has one list for the whole game, so it can't lock an upgrade for one player and not another. The hook on `ACUUnit.OnWorkBegin` asks `Commander.MayBuild` instead. That leaves computer-controlled commanders alone, and always allows names ending in `Remove`, because players need those to swap upgrades.
 
-**The build menu still shows locked upgrades.** Choosing one does nothing. The menu reads `GetRestricted()` in `/lua/enhancementcommon.lua`, which is separate on each player's machine, so the mod's interface can fill it with that player's own locks. That's part of step 1.
+**The build menu hides locked upgrades.** It reads `GetRestricted()` in `/lua/enhancementcommon.lua`, which is separate on each player's machine, so `modules/ui/Main.lua` fills it with that player's own locks. That only hides them. The hook is what stops them.
 
 At a gate, call `CreateEnhancement` for each name from `Commander.StartingUpgrades`, in order. `CreateEnhancement` doesn't check slots or prerequisites, so that function does: prerequisites come first, and the newer of two items wins a shared slot.
 
@@ -155,15 +175,9 @@ Every entry needs a unique, permanent `id`. Saved runs refer to it, so **never r
 
 **Relics** should use FAF's buff system (`/lua/sim/Buff.lua`). It already handles health, regeneration, damage, range, fire rate, speed, build rate, vision and income, and it works alongside veterancy. Setting a unit's health directly doesn't: veterancy recalculates it.
 
-**Goals** should use `/lua/SimObjectives.lua`, which already shows them in the interface:
+**A new kind of goal** is an entry in `Goals` in `modules/sim/Sector.lua`: what it places, when it's won or lost, and the line the panel shows. FAF's own `/lua/SimObjectives.lua` isn't used, because its panel only exists in campaign games.
 
-| Kind of sector | Function |
-|---|---|
-| Hold out | `Timer` |
-| Protect something | `Protect` |
-| Destroy a base or a target | `Kill` |
-| Capture | `Capture`, `KillOrCapture` |
-| Reach or clear an area | `SpecificUnitsInArea`, `CategoriesInArea` |
+**Enemies that players see coming** need entries a tank can drive from. Nothing checks that for you, so play the sector and watch: an entry on a cliff leaves its wave standing there.
 
 ## Balance numbers
 
@@ -248,11 +262,16 @@ If FAF changes one of these, this is what breaks.
 | `CreateEnhancement` | `/lua/sim/Unit.lua` | Starting upgrades don't appear |
 | `GetRestricted`, `RestrictList` | `/lua/enhancementcommon.lua` | The build menu shows locked upgrades |
 | `AddRestriction`, `RemoveRestriction` (per army) | `/lua/ScenarioFramework.lua` | Technology unlocks fail |
-| `FakeGateInUnit`, `SetPlayableArea` | `/lua/ScenarioFramework.lua` | Gating between sectors fails |
-| Goal functions | `/lua/SimObjectives.lua` | Sectors can't start or finish |
+| `SetPlayableArea` | `/lua/ScenarioFramework.lua` | Gating between sectors fails |
+| `PlayCommanderWarpInEffect`, which shows a commander after 2.1 seconds | `/lua/sim/units/CommandUnit.lua` | Commanders arrive invisible, or their upgrades show before they do |
+| `ShouldCreateInitialArmyUnits`, asked by `InitializeArmies` | `/lua/sim/ScenarioUtilities.lua` | The game adds a commander of its own at the start |
+| `IgnoreRestrictions` | `/lua/game.lua` | Parts of the starting base vanish |
+| `CreateUI` and its `mapGroup` | `/lua/ui/game/gamemain.lua` | The mod has no screens |
+| `VictoryForArmy`, `DefeatForArmy`, `EndGame` | `/lua/sim/VictoryCondition` | A finished run doesn't reach the score screen |
+| A map folder needs a `.scmap`, `_save.lua`, `_scenario.lua` and `_script.lua` | FAF's `init_faf.lua` | The map isn't in the lobby. The prototype has two stand-ins for this |
 | Buffs | `/lua/sim/Buff.lua` | Relics fail |
 | `Callbacks`, `GetCurrentCommandSourceArmy` | `/lua/SimCallbacks.lua` | Shop, votes and reward picks fail |
-| `OnSync` | `/lua/UserSync.lua` | The mod's screens stay empty |
+| `AddOnSyncHashedCallback` | `/lua/UserSync.lua` | The mod's screens stay empty |
 | `AIOpts` in `lobbyoptions.lua`, read from every installed mod | `/lua/ui/lobby/lobby.lua` | The mod's lobby settings disappear |
 | `sandbox` victory condition | `/lua/sim/VictoryCondition` | The game ends when a commander is removed at a gate |
 
@@ -260,25 +279,52 @@ After each FAF release, update your checkout of FAForever/fa and run `python tes
 
 ## Running it
 
-You need Supreme Commander: Forged Alliance and the FAF client, installed and each run once. Then, on Windows:
+Requiem runs on your own engine, like any other mod. You need Supreme Commander: Forged Alliance and the FAF client, installed and each run once, and [RTS Core Engine](https://github.com/ThomasMonkman/rts-core-engine/releases).
+
+**`dev\install.bat`** copies `mods/requiem` and `maps/requiem_proto` to your game's folders. Run it again after every change. It uses the FAF client's folder if you've set one there, and otherwise `Documents\My Games\Gas Powered Games\Supreme Commander Forged Alliance`. It only ever replaces its own earlier copies. Then turn Requiem on in the Mods Manager and pick the map in a skirmish.
+
+**`dev\play.bat`** does that and starts the prototype straight away, without the lobby. The first time, it asks where your engine is, and remembers the answer in `dev/engine-path.txt`, which git ignores. Setting `RTS_ENGINE` overrides it. You can name a faction, then any of the engine's own options:
 
 ```bat
-dev\play.bat
+dev\play.bat cybran --speed 2
 ```
 
-The first run downloads RTS Core Engine (about 85 MB) into the `engine` folder, which git ignores. It gets the version for your processor, x64 or ARM, and checks the file before using it. Add a faction (`aeon`, `cybran`, `seraphim`) to play as one other than UEF.
+When the game closes, it shows any errors from the log, which is `game.log` in this repository's folder.
 
-If something goes wrong, the window stays open and says what. If the game itself fails, look in `game.log` in this repository's folder.
+**Don't link the game's folder to this repository.** The FAF client can delete a mod folder it wants to replace, and through a link that would be your work.
 
-**Which engine it uses** is set by four lines near the top of `play.bat`: the version, the build name, and a SHA-256 for each processor. Everyone working on the mod should use the same one, so commit the change when you move to a newer release.
+**Don't use `--vault` on this repository while the mod is installed.** The installed copy is the one that gets used, so you'd be testing old code.
 
-**To use an engine you built yourself**, set `RTS_ENGINE` to its `rts-core-engine.exe` before running `play.bat`. You only need this when you're changing the engine too. Building it is described in [its own guide](https://github.com/ThomasMonkman/rts-core-engine/blob/develop/CONTRIBUTING.md). On an ARM PC that also needs LLVM's `clang` on `PATH`, or the build stops at `ring`.
+**On other systems**, copy the two folders yourself and start the engine with the options in `dev/requiem.ps1`.
 
-**On other systems**, download the engine from [its releases](https://github.com/ThomasMonkman/rts-core-engine/releases) and start it with the options on the `"%ENGINE%"` line of that file.
+## Debugging
 
-**What you should see now:** your commander on Seton's Clutch with 4 mexes, 4 power generators, a land factory and 2 engineers around it. Ordering any commander upgrade does nothing. `game.log`, in this repository's folder, has the line `Requiem: act 1 starts for army 1 with a base of 11 units`.
+Debugging is on while the mod is in development. **Requiem: debugging** in the lobby's options turns it off. The run reads the setting once, when it starts.
 
-Adding `--enable-disk-watch` to the options in `play.bat` reloads files as you edit them, in a local game.
+### In the game
+
+**Debug**, beside the panel at the top, opens a window that can win, lose, restart or leave the sector, skip 30 seconds, send a wave, kill every enemy, fill your storage, make your commander safe or nearly dead, and give any technology or relic. It also shows how many errors there have been, and the last lines of the log.
+
+The buttons are listed in `modules/ui/Debug.lua`. What they do is in `modules/sim/Debug.lua`. To add one, add a line to both. Every player can use them, so nobody should have it on in a serious co-op game.
+
+### In the log
+
+| Lines starting | Say |
+|---|---|
+| `Requiem:` | What happened in the run, with the game's time: arrivals, waves, offers, picks, results |
+| `Requiem debug:` | Details, and the result of the checks below |
+| `Requiem error:` | Something broke, with where in the code. The run goes on if it can |
+| `Requiem state:` | Everything about the run, from **Write state to the log** |
+
+Four seconds after every gate, the mod checks each player: the commander is alive, at full health, with exactly the upgrades its items give; the whole base is there; and nothing is outside the sector. If not, that's a `Requiem error`.
+
+### Playing the same run again
+
+Offers and waves come from the run's seed, which the log names. To repeat a run, put it in the map's scenario file: `requiem = { act = 1, seed = 22606 }`. Take it out again afterwards.
+
+### Stepping through the code
+
+RTS Core Engine has a Lua debugger for VS Code, with breakpoints in both the sim and the interface. Start with `dev\play.bat uef --lua-debug`, and follow [its guide](https://github.com/ThomasMonkman/rts-core-engine/blob/develop/docs/guides/debugging-lua.md). The files it has open are the installed copies.
 
 ## Testing
 
@@ -293,19 +339,22 @@ Adding `--enable-disk-watch` to the options in `play.bat` reloads files as you e
 
    With [FAForever/fa](https://github.com/FAForever/fa) cloned beside this repository (or named with `--fa <folder>`), this also compares the mod with FAF's blueprints: every upgrade has a rule, and every base part exists and costs what the README says.
 
-2. Run a sector without a window, from this repository's folder, and look for Lua errors:
+2. Install it, then play whole runs in the real engine. It takes under a minute and opens no window:
 
    ```sh
-   engine/<release>/rts-core-engine --headless-with-ui --vault . --mod <uid from mod_info.lua> \
-       --map /maps/requiem_proto/requiem_proto_scenario.lua \
-       --player 1 --armies 1 --victory sandbox --seed 1 --ticks 6000 --log run.log
-   grep -n ERROR run.log
+   dev\install.bat
+   python tests/engine.py --engine <rts-core-engine.exe>
    ```
 
-   Use `--headless-with-ui`, not `--headless`, once the mod has screens of its own. 6,000 ticks is ten minutes of game time.
+   | Test | What it does |
+   |---|---|
+   | `full_run_uef` and the other three | Goes through all five sectors. Before every gate it damages the commander and gives it a banned upgrade, and after it checks that both are gone. The UEF run is done twice, and must end up identical |
+   | `goals` | Ends every kind of sector as a fight would, and loses in both ways |
+   | `interface` | Clicks its way through a sector: the panel, the cards, the build menu, the debug panel |
 
-3. Run it again with the same seed. The checksums in the log must match.
-4. Play it in a window, and gate at least twice once there are gates.
+   Name one to run only that one. To see what happened, look in the logs it names at the end.
+
+3. Play it in a window, through at least two gates.
 
 ### Before a release
 
@@ -325,12 +374,13 @@ Adding `--enable-disk-watch` to the options in `play.bat` reloads files as you e
 
 ## Releasing
 
-1. Raise `version` in `mod_info.lua` (whole numbers only) **and give it a new `uid`**, there and in `dev/play.bat`. The FAF client treats each version as a separate mod. Keep the name and folder the same.
-2. If a map changed, raise its folder's version too (`requiem_act1.v0002`). Maps and mod are uploaded separately, so upload maps first.
-3. If the saved run's format changed, raise its format number and either convert old saves or refuse them clearly.
-4. Update both documents.
-5. Leave `maps/requiem_proto` out. It's for development only.
-6. Upload to the FAF vault. RTS Core Engine's lobby also downloads missing maps and mods from there.
+1. Turn debugging off by default, in `lua/AI/LobbyOptions/lobbyoptions.lua`.
+2. Raise `version` in `mod_info.lua` (whole numbers only) **and give it a new `uid`**, there and in the maps' scripts. The FAF client treats each version as a separate mod. Keep the name and folder the same.
+3. If a map changed, raise its folder's version too (`requiem_act1.v0002`). Maps and mod are uploaded separately, so upload maps first.
+4. If the saved run's format changed, raise its format number and either convert old saves or refuse them clearly.
+5. Update both documents.
+6. Leave `maps/requiem_proto` out. It's for development only.
+7. Upload to the FAF vault. RTS Core Engine's lobby also downloads missing maps and mods from there.
 
 ## The two engines
 
@@ -351,8 +401,8 @@ Check these first, because the design depends on them.
 
 | Question | Why it matters | If it fails |
 |---|---|---|
-| Does removing and recreating commanders mid-game upset FAF's scoring, alerts or defeat checks? | It happens at every gate | Move the same commander and strip each upgrade with its `Remove` version |
-| Can the playable area jump between distant sectors cleanly, for several players? | One act per session needs it | One session per stop, with a lobby in between |
+| Does all of it work on the FAF client? | The mod is meant for both | Fix what differs. RTS Core Engine alone would do for the prototype |
+| Do gates work with several players in one sector? | They do for one player, in five sectors in a row | One session per stop, with a lobby in between |
 | Is a sector fun in 5 to 8 minutes? | The whole format rests on it | Fewer, longer sectors |
 | Do eight bases and their enemies fit in one sector? | Sets map size | Split players across linked areas |
 | Does a continued run arrive before the first sector starts? | Saving depends on it | Hold the start until it does |
@@ -388,5 +438,7 @@ Add a line whenever a rule changes, so nobody reopens it by accident.
 | 2026-12-28 | Three fragments for RAS, from elite bonus goals only | Proposed, not confirmed |
 | 2026-12-28 | The mod is called Requiem | Owner's decision |
 | 2026-12-28 | One act is one game session | Mods don't load in the main menu, and leaving a game ends the co-op connection |
+| 2026-12-28 | The mod runs on the player's own engine, installed like any other mod | Owner's decision |
+| 2026-12-28 | A technology and a relic after every prototype sector | Proposed: with no route yet, there are no elites to give relics |
 
 Still open: the questions under "Still undecided" in the [README](README.md#still-undecided).

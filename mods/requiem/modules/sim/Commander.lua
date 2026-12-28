@@ -2,6 +2,7 @@
 -- What each upgrade is allowed to do is data: /mods/requiem/data/upgrades.lua.
 
 local Upgrades = import('/mods/requiem/data/upgrades.lua').Upgrades
+local Log = import('/mods/requiem/modules/sim/Log.lua')
 
 local Ras = 'ResourceAllocation'
 local FragmentsForRas = 3
@@ -9,7 +10,8 @@ local FragmentsForRas = 3
 -- The mod can be switched on in an ordinary game, which it must leave alone.
 local Running = false
 
--- By army: Items (upgrades, oldest first), Blueprints (upgrade -> true), Fragments (how many).
+-- By army: Items (upgrades, oldest first), Blueprints (upgrade -> true), Fragments (how many), and
+-- Unit (the commander), Experience (its veterancy when it last left a sector).
 local Players = {}
 
 local function PlayerOf(army)
@@ -38,7 +40,7 @@ end
 ---@return boolean given false if it can't be a starting upgrade, or the player has it
 function GiveItem(army, unitId, upgrade)
     if RuleOf(unitId, upgrade) ~= 'start' then
-        WARN('Requiem: ' .. upgrade .. " can't be a starting upgrade of " .. unitId)
+        Log.Error(upgrade .. " can't be a starting upgrade of " .. unitId)
         return false
     end
     local items = PlayerOf(army).Items
@@ -55,7 +57,7 @@ end
 ---@return boolean given
 function GiveBlueprint(army, unitId, upgrade)
     if RuleOf(unitId, upgrade) ~= 'never' then
-        WARN('Requiem: there is no blueprint for ' .. upgrade .. ' of ' .. unitId)
+        Log.Error('there is no blueprint for ' .. upgrade .. ' of ' .. unitId)
         return false
     end
     PlayerOf(army).Blueprints[upgrade] = true
@@ -120,6 +122,23 @@ function StartingUpgrades(army, enhancements)
     return upgrades
 end
 
+--- Whether an upgrade fits beside what the player's items already put on: false if it would take
+--- another item's slot. Rewards offer only those that fit.
+---@return boolean
+function Fits(army, enhancements, upgrade)
+    if not enhancements[upgrade] then
+        return false
+    end
+    for _, owned in ipairs(PlayerOf(army).Items) do
+        if enhancements[owned].Slot == enhancements[upgrade].Slot
+            and not Contains(Chain(enhancements, owned), upgrade)
+            and not Contains(Chain(enhancements, upgrade), owned) then
+            return false
+        end
+    end
+    return true
+end
+
 --- Whether a commander may build an upgrade now. FAF's own restriction list is one for the whole
 --- game, and here each player has their own.
 ---@param unit ACUUnit
@@ -150,4 +169,69 @@ function MayBuild(unit, upgrade)
         end
     end
     return false
+end
+
+--- The upgrades a player can't build now, for the interface to hide.
+---@return table<string, true>
+function Locked(army)
+    local unit = PlayerOf(army).Unit
+    local locked = {}
+    if unit and not IsDestroyed(unit) then
+        for upgrade in pairs(unit.Blueprint.Enhancements) do
+            if upgrade ~= 'Slots' and not MayBuild(unit, upgrade) then
+                locked[upgrade] = true
+            end
+        end
+    end
+    return locked
+end
+
+--- The player's commander, dead or alive.
+---@return ACUUnit?
+function UnitOf(army)
+    return PlayerOf(army).Unit
+end
+
+---@return boolean
+function IsAlive(army)
+    local unit = PlayerOf(army).Unit
+    return unit ~= nil and not IsDestroyed(unit) and not unit.Dead
+end
+
+--- Notes what the commander keeps when it leaves a sector: its veterancy.
+function Remember(army)
+    local player = PlayerOf(army)
+    if IsAlive(army) then
+        player.Experience = player.Unit.VetExperience
+    end
+end
+
+local function Equip(unit, army)
+    -- An upgrade put on before the commander shows would show before the rest of it.
+    WaitSeconds(2.5)
+    if IsDestroyed(unit) or unit.Dead then
+        return
+    end
+    local upgrades = StartingUpgrades(army, unit.Blueprint.Enhancements)
+    for _, upgrade in ipairs(upgrades) do
+        unit:CreateEnhancement(upgrade)
+    end
+    unit:SetHealth(unit, unit:GetMaxHealth())
+    Log.Info('army ' .. army .. "'s commander arrived with " .. (table.getn(upgrades) == 0 and 'no upgrades' or table.concat(upgrades, ', ')))
+end
+
+--- Gates in a new commander at the player's start position. A new one, not the old one moved, so
+--- that no upgrade and no damage can survive.
+---@param brain AIBrain
+function GateIn(army, brain)
+    local player = PlayerOf(army)
+    local unit = CreateInitialArmyUnit(brain.Name, import('/lua/factions.lua').Factions[brain:GetFactionIndex()].InitialUnit)
+    player.Unit = unit
+    brain.CDR = unit
+    unit:SetCustomName(brain.Nickname)
+    if player.Experience and player.Experience > 0 then
+        unit:AddVetExperience(player.Experience, true)
+    end
+    unit:PlayCommanderWarpInEffect()
+    ForkThread(Equip, unit, army)
 end

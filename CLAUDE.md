@@ -25,10 +25,18 @@ The original game runs a changed Lua 5.0.
 - Varargs are `arg`, not `...` in an expression.
 - A hook file is added to the end of FAF's file, so it sees that file's locals. Keep its own names inside `do ... end`.
 - `import('/mods/requiem/...')` returns the file's globals. Mark everything else `local`.
+- Nothing that waits (`WaitSeconds`, `WaitTicks`) can run inside `pcall`, so nothing called from `Run.Update` can wait.
+- Reading a global that doesn't exist is an error in the game.
 - `SetPlayableArea`, buffs, goals and many other helpers already exist in FAF's Lua. Look there first.
 
 ## Checking work
 
-`python tests/run.py` (needs `pip install lupa`), then `dev\play.bat`. The tests use stand-ins for the game, so passing them doesn't show that something works in it. Say which of the two you did.
+1. `python tests/run.py` (needs `pip install lupa`). It uses stand-ins for the game, so passing it doesn't show that something works in it.
+2. `dev\install.bat`, then `python tests/engine.py --engine <your engine>`. It plays whole runs in the real engine without a window, in under a minute.
+3. `dev\play.bat` for anything on screen, and to feel how it plays.
+
+Say which of these you did. New rules need a test in the first, and new steps of a run a check in `tests/engine/`.
+
+The mod runs on the player's own engine, as any mod does. Don't make it need a particular build or copy of one.
 
 Commits: `feat:`, `fix:`, `docs:`, `chore:`, as in rts-core-engine, with no co-author lines. Update the documents in the same commit as the rule or number they describe.

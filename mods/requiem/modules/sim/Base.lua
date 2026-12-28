@@ -1,6 +1,7 @@
 -- The ready-made base a player gates in with. What's in it is data: /mods/requiem/data/bases.lua.
 
 local Bases = import('/mods/requiem/data/bases.lua')
+local Log = import('/mods/requiem/modules/sim/Log.lua')
 
 --- Every part of the base at a stop, one entry for each unit.
 ---@param act number
@@ -29,7 +30,8 @@ function UnitIdOf(faction, part)
     return prefix and prefix .. Bases.Parts[part]
 end
 
---- Places a player's base around their start position.
+--- Places a player's base around their start position. The caller lifts build restrictions first
+--- (`IgnoreRestrictions`), because a base has parts that nobody has unlocked.
 ---@param brain AIBrain
 ---@param act number
 ---@param stop number
@@ -49,7 +51,7 @@ function Place(brain, act, stop)
         if unit then
             placed = placed + 1
         else
-            WARN('Requiem: no place for ' .. part .. ' of ' .. brain.Nickname)
+            Log.Error('no place for ' .. part .. ' of ' .. brain.Nickname)
         end
     end
     return placed
