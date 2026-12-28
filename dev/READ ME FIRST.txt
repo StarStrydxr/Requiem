@@ -1,0 +1,87 @@
+REQUIEM, PROTOTYPE 1
+====================
+
+A roguelike mod for Supreme Commander: Forged Alliance. Your commander gates
+into a sector, fights for its goal, takes a reward, and gates on to the next.
+
+This is an early test version: five sectors, about half an hour, and no choice
+of route yet. Every number in it is a guess, so your opinion counts.
+
+
+WHAT YOU NEED
+-------------
+1. Supreme Commander: Forged Alliance, from Steam or GOG.
+2. The FAF client, installed and run once: https://www.faforever.com
+3. RTS Core Engine 0.5.8 or newer. Unzip it anywhere:
+   https://github.com/ThomasMonkman/rts-core-engine/releases
+
+Windows may warn that the engine is from an unknown publisher, because it isn't
+signed. Choose "More info", then "Run anyway".
+
+Requiem hasn't been tried in the FAF client's own game yet, only on RTS Core
+Engine.
+
+
+INSTALL
+-------
+1. Open this folder:
+   Documents > My Games > Gas Powered Games > Supreme Commander Forged Alliance
+   If you keep your maps and mods somewhere else for FAF, open that instead.
+2. Copy the "mods" and "maps" folders from this zip into it. If there are folders
+   with those names already, let Windows merge them. Nothing of yours is replaced.
+
+Don't rename anything inside them.
+
+
+PLAY
+----
+1. Start rts-core-engine.exe.
+2. Open Mods Manager and turn on Requiem.
+3. Choose Skirmish. Pick the map "Requiem prototype" and your faction, leave the
+   other slot empty, and launch.
+
+How it goes:
+
+- The panel at the top says what to do. Click it to see where your target is.
+- Waves keep coming and get bigger, so don't wait around.
+- After each sector you choose one of three technologies, then one of three
+  relics. You keep both for the whole run.
+- Then you gate out. Your army, your base and any upgrades you built stay
+  behind. Your commander arrives at full health with a new base.
+- The build menu only shows what you've unlocked. That's meant to be so.
+- If your commander dies, the run is over.
+
+
+WHAT I'D LIKE TO KNOW
+---------------------
+- Which sector did you lose in, or did you win?
+- Where was it boring? Where was it hopeless?
+- Which rewards did you always want, and which never?
+- What confused you at first?
+- Did you want another go afterwards?
+
+
+IF SOMETHING BREAKS
+-------------------
+Send me the file game.log, and say what you were doing. It's beside
+rts-core-engine.exe, or in %APPDATA%\rts-core-engine. Copy it before you start
+the engine again, because a new game writes over it.
+
+You can also report it here: https://github.com/StarStrydxr/Requiem/issues
+
+
+TWO PLAYERS
+-----------
+The map has room for two, and it works, but it has hardly been tested. The
+enemies don't get stronger for two players yet, so it's easier than alone. You
+both need Requiem from this same zip. One of you opens Multiplayer LAN > Create
+and sends the other the join code. The other pastes it into the address box, with
+port 1.
+
+
+REMOVE IT
+---------
+Delete mods\requiem and maps\requiem_proto from the folder above.
+
+
+Not affiliated with or endorsed by Square Enix, Gas Powered Games or FAForever.

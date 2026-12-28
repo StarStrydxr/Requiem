@@ -1,10 +1,10 @@
 -- The step 1 prototype's map. It borrows the terrain, mass points and start positions of Seton's
 -- Clutch from the player's own copy of the game, so no game files are in this repository.
--- For development only: released acts have maps of their own.
+-- For the prototype only: the acts will have maps of their own.
 version = 3
 ScenarioInfo = {
     name = "Requiem prototype",
-    description = "Five sectors in a row, for developing the Requiem mod. Turn the mod on in the lobby. One player.",
+    description = "The prototype of the Requiem mod: five sectors in a row. Turn the mod on in the lobby, and leave the other slot empty.",
     type = 'skirmish',
     starts = true,
     preview = '',

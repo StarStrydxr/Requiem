@@ -434,6 +434,15 @@ class Files(unittest.TestCase):
             found = next(iter([*MOD.rglob(file), *(REPO / "maps").rglob(file)]))
             self.assertIn(text, found.read_text(encoding="utf-8"), file)
 
+    def test_players_get_debugging_off(self):
+        """And the installer for developers finds the line it switches."""
+        options = list(load("lua/AI/LobbyOptions/lobbyoptions.lua")[1].AIOpts.values())
+        debugging = next(option for option in options if option.key == "RequiemDebug")
+        self.assertEqual(debugging["values"][debugging.default].key, "off")
+        line, switched = re.search(r"Replace\('(default[^']+)', '([^']+)'\)", (REPO / "dev" / "requiem.ps1").read_text(encoding="utf-8")).groups()
+        text = (MOD / "lua/AI/LobbyOptions/lobbyoptions.lua").read_text(encoding="utf-8")
+        self.assertEqual((text.count(line), switched), (1, "default = 2,"))
+
     def test_the_map_script_knows_the_mod(self):
         uid = re.search(r'uid = "([^"]+)"', (MOD / "mod_info.lua").read_text(encoding="utf-8"))[1]
         for path in (REPO / "maps").rglob("*_script.lua"):

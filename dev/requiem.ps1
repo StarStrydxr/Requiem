@@ -1,6 +1,7 @@
 # What install.bat and play.bat do:
 #
-#   requiem.ps1 install                         copies the mod and its map to where the game looks for them
+#   requiem.ps1 install                         copies the mod and its map to where the game looks for them,
+#                                               with debugging on
 #   requiem.ps1 play [faction] [options]        does that, then starts the prototype on your own engine
 #
 # It copies instead of linking, because the FAF client can delete a mod folder it replaces, and
@@ -46,6 +47,10 @@ function Install-Requiem {
     Write-Host 'Copying Requiem to your mods and maps:'
     Copy-ToVault $vault (Join-Path 'mods' 'requiem') 'mod_info.lua' 'github.com/StarStrydxr/Requiem'
     Copy-ToVault $vault (Join-Path 'maps' 'requiem_proto') 'requiem_proto_scenario.lua' 'requiem = {'
+    # Players get debugging off. Whoever installs from the repository is working on it.
+    $options = Join-Path $vault 'mods/requiem/lua/AI/LobbyOptions/lobbyoptions.lua'
+    [IO.File]::WriteAllText($options, [IO.File]::ReadAllText($options).Replace('default = 1,', 'default = 2,'))
+    Write-Host 'Debugging is on in this copy. Released copies have it off.'
 }
 
 # The engine to play on: the one named before, or one that's already on this computer.

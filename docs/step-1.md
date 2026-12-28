@@ -2,7 +2,7 @@
 
 **The question it answers:** is one short sector fun by itself?
 
-One map (`maps/requiem_proto`), one player. Four fights and a boss, one after another, with no choice of route. It's done when somebody who hasn't seen it finishes a run and wants another go.
+One map (`maps/requiem_proto`), meant for one player. A second can join. Four fights and a boss, one after another, with no choice of route. It's done when somebody who hasn't seen it finishes a run and wants another go.
 
 ## Built
 
@@ -21,7 +21,7 @@ One map (`maps/requiem_proto`), one player. Four fights and a boss, one after an
 
 1. **Play it through, twice.** Write down where it drags, where it's hopeless, and which rewards you never want. The numbers to change are in `mods/requiem/data/`.
 2. **Try it on the FAF client.** Nothing has been run there yet.
-3. **Give it to someone** who hasn't heard the idea, with debugging off, and watch without helping.
+3. **Give it to someone** who hasn't heard the idea. The first test version is `v1`, under Releases on GitHub. If you can, watch without helping.
 
 ### What to look at first
 

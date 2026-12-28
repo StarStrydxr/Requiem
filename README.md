@@ -4,7 +4,7 @@ A path-based roguelike mod for Supreme Commander: Forged Alliance, for one to ei
 
 Your commander gates into hostile ground, fights through a short objective, and gates out again. You choose the route, collect technology, relics and base parts along it, and try to beat three acts. If your commander dies, the run is over.
 
-> **Status: a prototype.** You can play one short run of five sectors on your own ([how](#play-the-prototype)). The rest of this README describes the planned mod: there's no route, merchant, money or co-op yet, and every number is a starting value to be changed by playtesting.
+> **Status: a prototype.** You can play one short run of five sectors ([how](#play-the-prototype)). The rest of this README describes the planned mod: there's no route, merchant, money or co-op yet, and every number is a starting value to be changed by playtesting.
 
 **Contents:** [Play the prototype](#play-the-prototype) · [The short version](#the-short-version) · [How to play](#how-to-play) · [Your commander](#your-commander) · [Your base](#your-base) · [Rewards](#rewards) · [The merchant](#the-merchant) · [Co-op](#co-op) · [Modes and difficulty](#modes-and-difficulty) · [Installing](#installing) · [Known limits](#known-limits) · [Still undecided](#still-undecided)
 
@@ -12,7 +12,7 @@ Your commander gates into hostile ground, fights through a short objective, and 
 
 You need the game, the FAF client's files, and [RTS Core Engine](https://github.com/ThomasMonkman/rts-core-engine). Requiem is an ordinary mod, so it runs on the engine you already have.
 
-1. Run `dev\install.bat`. It copies the mod and its map to where the game looks for them.
+1. Download the newest zip from [Releases](https://github.com/StarStrydxr/Requiem/releases), and copy its `mods` and `maps` folders into `Documents\My Games\Gas Powered Games\Supreme Commander Forged Alliance`.
 2. Start your engine. Turn on **Requiem** in the **Mods Manager**.
 3. Choose **Skirmish**, pick the map **Requiem prototype** and your faction, and launch.
 
@@ -26,9 +26,13 @@ You need the game, the FAF client's files, and [RTS Core Engine](https://github.
 
 Waves keep coming, and each is bigger than the last. After every sector but the last you choose one of three technologies, then one of three relics. Then you gate out: your base, your army and any upgrades you built stay behind, and your commander arrives at full health with only what its relics give. If it dies, or the quantum gate is lost, the run is over.
 
-The build menu only shows what you've unlocked. **Debug**, beside the panel at the top, opens tools for testing, such as skipping a sector. To hide it, set **Requiem: debugging** to Off in the lobby's options.
+The build menu only shows what you've unlocked.
 
-It hasn't been tried on the FAF client yet.
+Two players can share a run, but the enemies don't get stronger for it yet. Both need the mod from the same zip.
+
+It hasn't been tried in the FAF client's own game yet.
+
+If you're working on the mod, install it from this repository with `dev\install.bat` instead ([more](MAINTAINING.md#running-it)).
 
 ## The short version
 
@@ -192,7 +196,7 @@ RAS fragments can't be taken into an Expedition.
 
 ## Installing
 
-There's no release yet. To try the prototype, see [above](#play-the-prototype). When there is one:
+For the prototype, see [above](#play-the-prototype). This is how the finished mod will be installed:
 
 1. You need Supreme Commander: Forged Alliance (Steam or GOG) and either the [FAF client](https://www.faforever.com) or [RTS Core Engine](https://github.com/ThomasMonkman/rts-core-engine) with FAF's Lua. The mod is being written for both. So far it has only been run on RTS Core Engine.
 2. Put the `requiem` folder in your `mods` folder and the three `requiem_act` folders in your `maps` folder. On Windows both are in `Documents\My Games\Gas Powered Games\Supreme Commander Forged Alliance`. Don't rename the folders.

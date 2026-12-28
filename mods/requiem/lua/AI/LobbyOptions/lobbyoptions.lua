@@ -2,8 +2,8 @@
 
 AIOpts = {
     {
-        -- On while the mod is in development. Releases have it off (MAINTAINING.md, "Releasing").
-        default = 2,
+        -- Off for players. dev/requiem.ps1 changes this line in the copy it installs, so keep it as it is.
+        default = 1,
         label = 'Requiem: debugging',
         help = 'Adds a panel for testing the Requiem mod, and writes more to the log.',
         key = 'RequiemDebug',

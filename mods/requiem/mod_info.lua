@@ -1,7 +1,7 @@
 name = "Requiem"
 uid = "f8dee63a-de0b-4c7b-b594-3b92c5b38b64"
 version = 1
-description = "A path-based roguelike for one to eight players. In development: nothing to play yet."
+description = "A roguelike. Your commander gates from sector to sector, keeping its rewards but not its base or upgrades. Prototype: pick the map Requiem prototype."
 author = "StarStrydxr"
 copyright = ""
 url = "https://github.com/StarStrydxr/Requiem"

@@ -99,8 +99,9 @@ The repository is laid out like a FAF vault (`mods/` and `maps/`), so the engine
 | **`maps/requiem_proto/`** | The prototype's map. Borrows Seton's Clutch from your own copy of the game | Yes |
 | **`tests/run.py`** | Checks the rules and data without the game | Yes |
 | **`tests/engine.py`**, `tests/engine/` | Plays whole runs in the real engine | Yes |
-| **`dev/install.bat`** | Copies the mod and map to where the game looks for them | Yes |
+| **`dev/install.bat`** | Copies the mod and map to where the game looks for them, with debugging on | Yes |
 | **`dev/play.bat`** | Does that, then starts the prototype on your engine | Yes |
+| `dev/READ ME FIRST.txt` | What testers get in the zip | Yes |
 
 Released maps will be folders of their own (`requiem_act1.v0001`), uploaded separately.
 
@@ -299,7 +300,7 @@ When the game closes, it shows any errors from the log, which is `game.log` in t
 
 ## Debugging
 
-Debugging is on while the mod is in development. **Requiem: debugging** in the lobby's options turns it off. The run reads the setting once, when it starts.
+Debugging is off for players, and on in the copy that `dev\install.bat` and `dev\play.bat` install. **Requiem: debugging** in the lobby's options changes it either way. The run reads the setting once, when it starts.
 
 ### In the game
 
@@ -374,12 +375,29 @@ RTS Core Engine has a Lua debugger for VS Code, with breakpoints in both the sim
 
 ## Releasing
 
-1. Turn debugging off by default, in `lua/AI/LobbyOptions/lobbyoptions.lua`.
+### A test version, on GitHub
+
+1. If a version with this number has been released before, raise `version` in `mod_info.lua` and give it a new `uid`, there and in the maps' scripts.
+2. Update `dev/READ ME FIRST.txt`, and commit everything.
+3. Make the zip, from the commit:
+
+   ```sh
+   git archive --format=zip --output Requiem-v1.zip --add-file "dev/READ ME FIRST.txt" HEAD mods maps
+   ```
+
+4. Install from that zip, not from the repository, and play through one gate. It's what your testers get.
+5. Push, then make a release on GitHub with the tag `v1`, marked as a pre-release, with the zip attached.
+
+To play co-op with a tester, install from the zip too. The copy from `dev\install.bat` isn't identical, and the engine compares them.
+
+### The FAF vault
+
+1. Go through [the list above](#before-a-release).
 2. Raise `version` in `mod_info.lua` (whole numbers only) **and give it a new `uid`**, there and in the maps' scripts. The FAF client treats each version as a separate mod. Keep the name and folder the same.
 3. If a map changed, raise its folder's version too (`requiem_act1.v0002`). Maps and mod are uploaded separately, so upload maps first.
 4. If the saved run's format changed, raise its format number and either convert old saves or refuse them clearly.
 5. Update both documents.
-6. Leave `maps/requiem_proto` out. It's for development only.
+6. Leave `maps/requiem_proto` out. It's only for the prototype.
 7. Upload to the FAF vault. RTS Core Engine's lobby also downloads missing maps and mods from there.
 
 ## The two engines
@@ -402,7 +420,7 @@ Check these first, because the design depends on them.
 | Question | Why it matters | If it fails |
 |---|---|---|
 | Does all of it work on the FAF client? | The mod is meant for both | Fix what differs. RTS Core Engine alone would do for the prototype |
-| Do gates work with several players in one sector? | They do for one player, in five sectors in a row | One session per stop, with a lobby in between |
+| Do gates work with more than two players in one sector? | Two went through all five sectors over a network without a desync, but without fighting | One session per stop, with a lobby in between |
 | Is a sector fun in 5 to 8 minutes? | The whole format rests on it | Fewer, longer sectors |
 | Do eight bases and their enemies fit in one sector? | Sets map size | Split players across linked areas |
 | Does a continued run arrive before the first sector starts? | Saving depends on it | Hold the start until it does |
