@@ -260,19 +260,25 @@ After each FAF release, update your checkout of FAForever/fa and run `python tes
 
 ## Running it
 
-You need [rts-core-engine](https://github.com/ThomasMonkman/rts-core-engine) cloned beside this repository, with everything it needs to build and run. Then, on Windows:
+You need Supreme Commander: Forged Alliance and the FAF client, installed and each run once. Then, on Windows:
 
 ```bat
 dev\play.bat
 ```
 
-Add a faction (`aeon`, `cybran`, `seraphim`) to play as one other than UEF. On other systems, run the `cargo run` line from that file inside the engine's folder.
+The first run downloads RTS Core Engine (about 85 MB) into the `engine` folder, which git ignores. It gets the version for your processor, x64 or ARM, and checks the file before using it. Add a faction (`aeon`, `cybran`, `seraphim`) to play as one other than UEF.
+
+If something goes wrong, the window stays open and says what. If the game itself fails, look in `game.log` in this repository's folder.
+
+**Which engine it uses** is set by four lines near the top of `play.bat`: the version, the build name, and a SHA-256 for each processor. Everyone working on the mod should use the same one, so commit the change when you move to a newer release.
+
+**To use an engine you built yourself**, set `RTS_ENGINE` to its `rts-core-engine.exe` before running `play.bat`. You only need this when you're changing the engine too. Building it is described in [its own guide](https://github.com/ThomasMonkman/rts-core-engine/blob/develop/CONTRIBUTING.md). On an ARM PC that also needs LLVM's `clang` on `PATH`, or the build stops at `ring`.
+
+**On other systems**, download the engine from [its releases](https://github.com/ThomasMonkman/rts-core-engine/releases) and start it with the options on the `"%ENGINE%"` line of that file.
 
 **What you should see now:** your commander on Seton's Clutch with 4 mexes, 4 power generators, a land factory and 2 engineers around it. Ordering any commander upgrade does nothing. `game.log`, in this repository's folder, has the line `Requiem: act 1 starts for army 1 with a base of 11 units`.
 
-Adding `--enable-disk-watch` to the command reloads files as you edit them, in a local game.
-
-To run it with a released engine instead, start the program with the same options.
+Adding `--enable-disk-watch` to the options in `play.bat` reloads files as you edit them, in a local game.
 
 ## Testing
 
@@ -287,10 +293,10 @@ To run it with a released engine instead, start the program with the same option
 
    With [FAForever/fa](https://github.com/FAForever/fa) cloned beside this repository (or named with `--fa <folder>`), this also compares the mod with FAF's blueprints: every upgrade has a rule, and every base part exists and costs what the README says.
 
-2. Run a sector without a window, from the engine's folder, and look for Lua errors:
+2. Run a sector without a window, from this repository's folder, and look for Lua errors:
 
    ```sh
-   cargo run --release -- --headless-with-ui --vault ../requiem --mod <uid from mod_info.lua> \
+   engine/<release>/rts-core-engine --headless-with-ui --vault . --mod <uid from mod_info.lua> \
        --map /maps/requiem_proto/requiem_proto_scenario.lua \
        --player 1 --armies 1 --victory sandbox --seed 1 --ticks 6000 --log run.log
    grep -n ERROR run.log
