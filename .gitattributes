@@ -1,0 +1,7 @@
+# LF everywhere: the engine compares mod files between players by hash.
+* text=auto eol=lf
+*.bat text eol=crlf
+
+*.scmap binary
+*.dds binary
+*.png binary
