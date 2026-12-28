@@ -4,11 +4,16 @@
 local Base = import('/mods/requiem/modules/sim/Base.lua')
 local Commander = import('/mods/requiem/modules/sim/Commander.lua')
 local Enemies = import('/mods/requiem/modules/sim/Enemies.lua')
+local Goods = import('/mods/requiem/modules/sim/Goods.lua')
 local Log = import('/mods/requiem/modules/sim/Log.lua')
+local Modules = import('/mods/requiem/modules/sim/Modules.lua')
 local Relics = import('/mods/requiem/modules/sim/Relics.lua')
+local Route = import('/mods/requiem/modules/sim/Route.lua')
 local Run = import('/mods/requiem/modules/sim/Run.lua')
 local Sector = import('/mods/requiem/modules/sim/Sector.lua')
 local Tech = import('/mods/requiem/modules/sim/Tech.lua')
+local Wallet = import('/mods/requiem/modules/sim/Wallet.lua')
+local Stops = import('/mods/requiem/data/route.lua').Stops
 
 -- A commander takes 2.5 seconds to show and get its upgrades.
 local CheckAfterSeconds = 4
@@ -27,7 +32,7 @@ end
 --- What should be on a new commander: the last starting upgrade in each slot.
 local function UpgradesExpected(army, unit)
     local bySlot = {}
-    for _, upgrade in ipairs(Commander.StartingUpgrades(army, unit.Blueprint.Enhancements)) do
+    for _, upgrade in ipairs(Commander.StartingUpgrades(army)) do
         bySlot[unit.Blueprint.Enhancements[upgrade].Slot] = upgrade
     end
     local upgrades = {}
@@ -38,7 +43,7 @@ local function UpgradesExpected(army, unit)
     return upgrades
 end
 
-local function CheckArmy(army, number)
+local function CheckArmy(army, area)
     local problems = {}
     local function Expect(what, got, expected)
         if got ~= expected then
@@ -53,7 +58,6 @@ local function CheckArmy(army, number)
         Expect("its commander's health", unit:GetHealth(), unit:GetMaxHealth())
     end
 
-    local area = Sector.AreaOf(Sector.Get(number), ScenarioInfo.size)
     local units, outside = 0, 0
     for _, other in ipairs(ArmyBrains[army]:GetListOfUnits(categories.ALLUNITS - categories.COMMAND, false)) do
         units = units + 1
@@ -63,7 +67,7 @@ local function CheckArmy(army, number)
         end
     end
     Expect('its units outside the sector', outside, 0)
-    local base = table.getn(Base.PartsAt(Run.State().Act, number))
+    local base = table.getn(Base.PartsOf(army, Run.State().Act, (Route.Where())))
     if units < base then
         Expect('its number of units', units, base)
     end
@@ -77,14 +81,14 @@ end
 
 --- Checks each player once they have gated in: the rules in MAINTAINING.md hold in the game too.
 ---@param armies number[]
----@param number number the sector
-function CheckLater(armies, number)
+---@param area table the sector's part of the map
+function CheckLater(armies, area)
     ForkThread(function()
         local arrival = Run.State().Arrivals
         WaitSeconds(CheckAfterSeconds)
         if Run.State().Arrivals == arrival and Run.State().Phase == 'sector' then
             for _, army in ipairs(armies) do
-                Log.Guard('checking army ' .. army, CheckArmy, army, number)
+                Log.Guard('checking army ' .. army, CheckArmy, army, area)
             end
         end
     end)
@@ -93,20 +97,30 @@ end
 --- Writes everything about the run to the log.
 function Dump()
     local run = Run.State()
+    local stop, place = Route.Where()
     local lines = {
-        'act ' .. run.Act .. ', sector ' .. run.Sector .. ', phase ' .. run.Phase .. ', seed ' .. run.Seed .. ', errors ' .. Log.Errors,
-        'goal: ' .. Sector.Describe().Goal .. '; wave ' .. Sector.Describe().Wave .. ', enemies alive ' .. Enemies.CountAlive(),
+        'act ' .. run.Act .. ', stop ' .. stop .. ' (' .. Route.KindHere() .. ', place ' .. place .. '), phase ' .. run.Phase
+            .. ', ' .. run.Difficulty .. ', seed ' .. run.Seed .. ', errors ' .. Log.Errors,
     }
+    local fight = Sector.Describe()
+    if fight then
+        table.insert(lines, 'fight: ' .. fight.Name .. '. ' .. fight.Goal .. '. ' .. fight.Bonus .. '. Strength ' .. Sector.State().Strength)
+    end
+    for _, opponent in ipairs(Enemies.Active()) do
+        table.insert(lines, 'opponent ' .. opponent.Army .. ': faction ' .. opponent.Faction .. ', ' .. opponent.Style.name .. ', wave ' .. opponent.Wave
+            .. ', factories ' .. Enemies.FactoriesOf(opponent) .. ', units ' .. table.getn(opponent.Alive))
+    end
     for _, army in ipairs(Run.Players()) do
         local brain = ArmyBrains[army]
         local unit = Commander.UnitOf(army)
-        local health = Commander.IsAlive(army) and math.floor(unit:GetHealth()) .. '/' .. unit:GetMaxHealth() or 'dead'
-        local upgrades = Commander.IsAlive(army) and table.concat(UpgradesOn(unit), ' ') or ''
-        table.insert(lines, 'army ' .. army .. ' (' .. brain.Nickname .. '): commander ' .. health .. ' [' .. upgrades .. ']'
+        local alive = Commander.IsAlive(army)
+        local name = 'army ' .. army .. ' (' .. brain.Nickname .. ')'
+        table.insert(lines, name .. ': commander ' .. (alive and math.floor(unit:GetHealth()) .. '/' .. unit:GetMaxHealth() .. ' [' .. table.concat(UpgradesOn(unit), ' ') .. ']' or 'dead')
             .. ', mass ' .. math.floor(brain:GetEconomyStored('MASS')) .. ', energy ' .. math.floor(brain:GetEconomyStored('ENERGY'))
-            .. ', units ' .. table.getn(brain:GetListOfUnits(categories.ALLUNITS, false)))
-        table.insert(lines, 'army ' .. army .. ' technologies: ' .. table.concat(Tech.OwnedBy(army), ' '))
-        table.insert(lines, 'army ' .. army .. ' relics: ' .. table.concat(Relics.OwnedBy(army), ' '))
+            .. ', units ' .. table.getn(brain:GetListOfUnits(categories.ALLUNITS, false)) .. ', RQ ' .. Wallet.Of(army)
+            .. ', fragments ' .. Commander.Pack(army).Fragments)
+        table.insert(lines, name .. ' has: ' .. table.concat(Tech.OwnedBy(army), ' ') .. ' | ' .. table.concat(Relics.OwnedBy(army), ' ')
+            .. ' | ' .. table.concat(Modules.OwnedBy(army), ' ') .. ' | ' .. table.concat(Commander.Pack(army).Blueprints, ' '))
     end
     for _, line in ipairs(lines) do
         LOG('Requiem state: ' .. line)
@@ -125,12 +139,19 @@ function Commands.lose()
     Run.EndSector('lost')
 end
 
+--- To the next stop's fight, the first of them from the top.
 function Commands.gate()
-    Run.GoTo(math.min(Run.State().Sector + 1, Sector.Count()))
+    for stop = Route.Where() + 1, table.getn(Stops) do
+        for place, there in ipairs(Stops[stop]) do
+            if there.kind == 'fight' or there.kind == 'boss' then
+                return Run.GoTo(stop, place)
+            end
+        end
+    end
 end
 
 function Commands.again()
-    Run.GoTo(Run.State().Sector)
+    Run.GoTo(Route.Where())
 end
 
 function Commands.skip()
@@ -138,7 +159,7 @@ function Commands.skip()
 end
 
 function Commands.wave()
-    Sector.SendWave()
+    Sector.SendWaves()
 end
 
 function Commands.kill()
@@ -165,20 +186,28 @@ function Commands.dump()
     Dump()
 end
 
-function Commands.tech(army, id)
-    if Tech.Find(id) then
-        Tech.Give(army, id)
-    end
+function Commands.rq(army)
+    Wallet.Earn(army, 200)
 end
 
-function Commands.relic(army, id)
-    if Relics.Find(id) then
-        Relics.Give(army, id)
+function Commands.fragment(army)
+    Commander.GiveRasFragment(army)
+end
+
+--- Gives a technology, a relic and so on: which of them is in the command's name.
+for _, kind in ipairs({ 'tech', 'relic', 'module' }) do
+    local kind = kind
+    Commands[kind] = function(army, id)
+        if type(id) == 'string' and Goods.Kinds[kind].Describe(army, id) then
+            Goods.Kinds[kind].Give(army, id)
+        end
     end
 end
 
 -- These end or leave the sector, so they work only while one is being played.
 local NeedsSector = { win = true, lose = true, gate = true, again = true, skip = true, wave = true, kill = true }
+
+local NeedsCommander = { safe = true, hurt = true }
 
 --- Runs one of the panel's commands.
 ---@param army number whose player asked
@@ -190,8 +219,7 @@ function Do(army, command, id)
     if not Log.Debugging or not Commands[command] or not phase or (NeedsSector[command] and phase ~= 'sector') then
         return false
     end
-    if not Commander.IsAlive(army) then
-        Log.Debug('no debug commands without a commander')
+    if NeedsCommander[command] and not Commander.IsAlive(army) then
         return false
     end
     Log.Debug('army ' .. army .. ' asked for ' .. command .. (id and ' ' .. tostring(id) or ''))

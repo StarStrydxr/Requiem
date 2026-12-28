@@ -78,3 +78,23 @@ Upgrades = {
         ResourceAllocation = 'ras',
     },
 }
+
+-- What players read. Only those a player can be offered by themselves are here: the ones a blueprint
+-- unlocks.
+Names = {
+    uel0001 = {
+        Shield = 'Personal shield', ShieldGeneratorField = 'Shield field', TacticalMissile = 'Tactical missile launcher',
+        TacticalNukeMissile = 'Tactical nuke launcher', Teleporter = 'Teleporter',
+    },
+    ual0001 = {
+        ChronoDampener = 'Chrono dampener', Shield = 'Personal shield', ShieldHeavy = 'Heavy personal shield',
+        Teleporter = 'Teleporter', ResourceAllocationAdvanced = 'Second-stage RAS',
+    },
+    url0001 = {
+        MicrowaveLaserGenerator = 'Microwave laser', CloakingGenerator = 'Cloak', Teleporter = 'Teleporter',
+    },
+    xsl0001 = {
+        BlastAttack = 'Splash gun', Missile = 'Tactical missile launcher', Teleporter = 'Teleporter',
+        ResourceAllocationAdvanced = 'Second-stage RAS',
+    },
+}

@@ -1,78 +1,82 @@
--- The prototype's five sectors, in order. The places are on Seton's Clutch.
+-- What fights are about. Where they are comes from the map (modules/sim/Places.lua), and who the
+-- enemy is from data/opponents.lua.
 --
---   at        where the player gates in: a start position with mass points around it
---   entries   where enemies come from: points a tank can drive from (tests/engine checks them)
---   goal      what kind of sector it is: hold, destroy, hunt or protect (modules/sim/Sector.lua)
---   time      hold and protect: how long, in seconds
---   base      destroy: what stands at the first entry. The factories are the goal
---   target    hunt: the unit to kill, how much health it has, who guards it, and after how many
---             seconds it comes for the player
---   waves     { unit, how many in the first wave it's in, how many more each wave, first wave }
---   rewards   what the player picks from afterwards
+--   id      permanent: saved runs name it. Never rename or reuse one
+--   goal    what kind of fight it is: hold, destroy, hunt, protect or seize (modules/sim/Goals.lua)
+--   time    hold and protect: how long, in seconds. seize: how long the middle has to be held
+--   base    what every opponent's base has: { unit, how many }, with names from data/enemies.lua.
+--           An opponent without a factory sends no more waves
+--   target  hunt: the unit to kill, what its health is multiplied by in each act, who guards it, and
+--           after how many seconds it comes for the players. There's one for every two opponents,
+--           rounded up
+--   health  protect: what the gate's health is multiplied by. Every player after the first adds half of that
 
--- How far from `at` a sector reaches.
-Reach = 140
+local Outpost = { { 'factory', 1 }, { 'power', 2 }, { 'turret', 1 } }
 
-Sectors = {
+Fights = {
     {
-        id = 'landing',
-        name = 'The landing',
-        text = 'Hold out until the gate has power again.',
-        goal = 'hold',
-        time = 240,
-        at = { 672.5, 346.5 },
-        entries = { { 782, 346 }, { 630, 447 }, { 750, 268 } },
-        first = 40, every = 30,
-        waves = { { 'scout', 1, 0, 1 }, { 'tank', 3, 0.7, 1 }, { 'artillery', 1, 0.5, 4 } },
-        rewards = { 'tech', 'relic' },
+        id = 'landing', name = 'The landing', text = 'Hold out until the gate has power again.',
+        goal = 'hold', time = 270, base = Outpost,
     },
     {
-        id = 'foundry',
-        name = 'The foundry',
-        text = 'Destroy the enemy factories.',
-        goal = 'destroy',
-        at = { 99.5, 913.5 },
-        entries = { { 209, 913 }, { 177, 835 }, { 99, 803 } },
-        base = { { 'factory', 3 }, { 'power', 4 }, { 'turret', 4 } },
-        first = 45, every = 35,
-        waves = { { 'tank', 4, 1, 1 }, { 'artillery', 1, 0.5, 3 } },
-        rewards = { 'tech', 'relic' },
+        id = 'foundry', name = 'The foundry', text = 'Destroy every enemy factory.',
+        goal = 'destroy', base = { { 'factory', 3 }, { 'power', 4 }, { 'turret', 2 } },
     },
     {
-        id = 'hunter',
-        name = 'The hunter',
-        text = 'Kill the support commander.',
-        goal = 'hunt',
-        target = { unit = 'support_commander', health = 1, guards = { { 'tank', 6 }, { 'heavy_tank', 1 } }, comes = 210 },
-        at = { 925.5, 101.5 },
-        entries = { { 925, 211 }, { 847, 179 }, { 815, 101 } },
-        first = 45, every = 35,
-        waves = { { 'tank', 4, 1, 1 }, { 'bomber', 2, 0.5, 3 }, { 'heavy_tank', 1, 0.5, 5 } },
-        rewards = { 'tech', 'relic' },
+        id = 'hunter', name = 'The hunter', text = 'Kill the support commanders. Overcharge them.',
+        goal = 'hunt', base = Outpost,
+        target = { unit = 'support_commander', health = { 0.5, 0.85, 1.2 }, guards = { { 'tank', 4 }, { 'heavy_tank', 1 } }, comes = 210 },
     },
     {
-        id = 'gatekeeper',
-        name = 'The gatekeeper',
-        text = 'Protect the quantum gate until it opens.',
-        goal = 'protect',
-        time = 270,
-        at = { 366.5, 863.5 },
-        entries = { { 256, 863 }, { 288, 785 }, { 366, 753 }, { 324, 965 } },
-        first = 35, every = 30,
-        waves = { { 'tank', 5, 1, 1 }, { 'bomber', 2, 0.5, 2 }, { 'artillery', 2, 0.5, 3 }, { 'heavy_tank', 1, 0.5, 4 } },
-        rewards = { 'tech', 'relic' },
+        id = 'gatekeeper', name = 'The gatekeeper', text = 'Protect the quantum gate until it opens.',
+        goal = 'protect', time = 270, health = 2, base = Outpost,
     },
     {
-        id = 'warden',
-        name = 'The warden',
-        text = 'Kill the enemy commander.',
-        goal = 'hunt',
-        boss = true,
-        target = { unit = 'commander', health = 1.5, upgrade = 'gun', guards = { { 'heavy_tank', 4 }, { 'tank', 6 } }, comes = 240 },
-        at = { 661.5, 167.5 },
-        entries = { { 771, 167 }, { 703, 269 }, { 583, 89 } },
-        first = 40, every = 35,
-        waves = { { 'tank', 5, 1, 1 }, { 'artillery', 2, 0.5, 2 }, { 'heavy_tank', 1, 0.7, 3 }, { 'missiles', 1, 0.4, 5 } },
-        rewards = {},
+        id = 'relay', name = 'The relay', text = 'Take the middle with ground units, and keep the enemy out of it.',
+        goal = 'seize', time = 60, base = { { 'factory', 1 }, { 'power', 2 }, { 'turret', 2 } },
     },
+}
+
+Elites = {
+    {
+        id = 'stronghold', name = 'The stronghold', text = 'Destroy every enemy factory, behind real defences.',
+        goal = 'destroy', base = { { 'factory', 3 }, { 'power', 4 }, { 'turret', 4 }, { 'heavy_turret', 1 }, { 'anti_air', 1 } },
+    },
+    {
+        id = 'siege', name = 'The siege', text = 'Hold out for longer, against more.',
+        goal = 'hold', time = 360, base = { { 'factory', 2 }, { 'power', 4 }, { 'turret', 3 } },
+    },
+    {
+        id = 'pack', name = 'The pack', text = 'Kill the support commanders before they join up on you.',
+        goal = 'hunt', base = { { 'factory', 2 }, { 'power', 4 }, { 'turret', 3 } },
+        target = { unit = 'support_commander', health = { 0.6, 1.1, 1.6 }, guards = { { 'tank', 4 }, { 'heavy_tank', 2 } }, comes = 180 },
+    },
+}
+
+-- One for each act.
+Bosses = {
+    {
+        id = 'warden', name = 'The warden', text = 'Kill the enemy commanders.',
+        goal = 'hunt', base = { { 'factory', 2 }, { 'power', 4 }, { 'turret', 3 } },
+        target = { unit = 'commander', health = { 1 }, upgrade = 'gun', guards = { { 'heavy_tank', 3 }, { 'tank', 4 } }, comes = 240 },
+    },
+    {
+        id = 'marshal', name = 'The marshal', text = 'Kill the enemy commanders. They bring heavy armour.',
+        goal = 'hunt', base = { { 'factory', 3 }, { 'power', 4 }, { 'turret', 3 }, { 'heavy_turret', 1 }, { 'anti_air', 2 } },
+        target = { unit = 'commander', health = { 1.75, 1.75 }, upgrade = 'gun', guards = { { 'heavy_tank', 8 }, { 'missiles', 3 } }, comes = 240 },
+    },
+    {
+        id = 'requiem', name = 'Requiem', text = 'Kill the enemy commanders, and end it.',
+        goal = 'hunt', base = { { 'factory', 3 }, { 'power', 6 }, { 'turret', 3 }, { 'heavy_turret', 2 }, { 'anti_air', 2 } },
+        target = { unit = 'commander', health = { 2.5, 2.5, 2.5 }, upgrade = 'gun', guards = { { 'siege_bot', 6 }, { 'heavy_tank', 8 } }, comes = 240 },
+    },
+}
+
+-- Goals on the side (modules/sim/Goals.lua). `with` is which main goals they go with.
+Bonuses = {
+    { id = 'swift', text = 'Win within 5 minutes', with = { 'destroy', 'hunt', 'seize' }, time = 300 },
+    { id = 'steady', text = 'No commander falls below half health', with = { 'hold', 'destroy', 'hunt', 'protect', 'seize' }, share = 0.5 },
+    { id = 'expand', text = 'Every player has 7 mass extractors', with = { 'hold', 'destroy', 'hunt', 'protect' }, count = 7 },
+    { id = 'strike', text = 'Destroy an enemy factory', with = { 'hold', 'protect', 'seize', 'hunt' }, count = 1 },
+    { id = 'intact', text = 'Lose no factory', with = { 'hold', 'protect', 'destroy' } },
 }

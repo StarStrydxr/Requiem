@@ -1,11 +1,13 @@
-REQUIEM, PROTOTYPE 1
-====================
+REQUIEM, A TEST VERSION
+=======================
 
-A roguelike mod for Supreme Commander: Forged Alliance. Your commander gates
-into a sector, fights for its goal, takes a reward, and gates on to the next.
+A roguelike mod for Supreme Commander: Forged Alliance, for one to eight
+players. Your commander gates into a sector, fights for its goal, takes a
+reward, and gates on along a route you choose. Three acts, and a boss at the end
+of each. If your commander dies, the run is over.
 
-This is an early test version: five sectors, about half an hour, and no choice
-of route yet. Every number in it is a guess, so your opinion counts.
+It works, but hardly anyone has played it. Every number in it is a guess, so
+your opinion counts.
 
 
 WHAT YOU NEED
@@ -27,7 +29,9 @@ INSTALL
 1. Open this folder:
    Documents > My Games > Gas Powered Games > Supreme Commander Forged Alliance
    If you keep your maps and mods somewhere else for FAF, open that instead.
-2. Copy the "mods" and "maps" folders from this zip into it. If there are folders
+2. If you have an older Requiem, delete mods\requiem and every folder in maps
+   that starts with requiem_ first.
+3. Copy the "mods" and "maps" folders from this zip into it. If there are folders
    with those names already, let Windows merge them. Nothing of yours is replaced.
 
 Don't rename anything inside them.
@@ -37,24 +41,44 @@ PLAY
 ----
 1. Start rts-core-engine.exe.
 2. Open Mods Manager and turn on Requiem.
-3. Choose Skirmish. Pick the map "Requiem prototype" and your faction, leave the
-   other slot empty, and launch.
+3. Choose Skirmish. Pick the map "Requiem act 1: The Verge" and your faction,
+   leave the slots nobody plays empty, and launch. Difficulty is in the options.
 
 How it goes:
 
-- The panel at the top says what to do. Click it to see where your target is.
-- Waves keep coming and get bigger, so don't wait around.
-- After each sector you choose one of three technologies, then one of three
-  relics. You keep both for the whole run.
-- Then you gate out. Your army, your base and any upgrades you built stay
-  behind. Your commander arrives at full health with a new base.
+- The panel at the top says what to do. Click it to see where.
+- Your base is ready, so build at once. The first wave leaves after 40 seconds,
+  and they keep coming and get bigger.
+- Destroy an opponent's factories and it stops sending waves.
+- Overcharge support commanders. It does most of the work. Your base has the
+  energy storage that needs, so keep it alive.
+- After each fight you choose a reward, which you keep for the whole run. Then
+  you choose where to go next.
+- When you gate out, your army, your base and any upgrades you built stay behind.
+  Your commander arrives at full health with a new base.
 - The build menu only shows what you've unlocked. That's meant to be so.
-- If your commander dies, the run is over.
+
+
+THE NEXT ACT, OR ANOTHER DAY
+----------------------------
+Your run is saved after every stop. To go on, open the lobby again, pick the map
+of the act you're in (or the next one, after a boss), set "Requiem: run" to
+"Continue" in the options, and launch with the same faction.
+
+
+WITH FRIENDS
+------------
+Up to eight, and there's one opponent for each of you. Everyone needs Requiem
+from this same zip. One of you opens Multiplayer LAN > Create and sends the
+others the join code. They paste it into the address box, with port 1.
+
+The run is saved by whoever is in the first slot. To continue it, everyone takes
+the same slot and faction as before.
 
 
 WHAT I'D LIKE TO KNOW
 ---------------------
-- Which sector did you lose in, or did you win?
+- Where did you lose, or did you win?
 - Where was it boring? Where was it hopeless?
 - Which rewards did you always want, and which never?
 - What confused you at first?
@@ -70,18 +94,9 @@ the engine again, because a new game writes over it.
 You can also report it here: https://github.com/StarStrydxr/Requiem/issues
 
 
-TWO PLAYERS
------------
-The map has room for two, and it works, but it has hardly been tested. The
-enemies don't get stronger for two players yet, so it's easier than alone. You
-both need Requiem from this same zip. One of you opens Multiplayer LAN > Create
-and sends the other the join code. The other pastes it into the address box, with
-port 1.
-
-
 REMOVE IT
 ---------
-Delete mods\requiem and maps\requiem_proto from the folder above.
+Delete mods\requiem and the three maps\requiem_act folders from the folder above.
 
 
 Not affiliated with or endorsed by Square Enix, Gas Powered Games or FAForever.

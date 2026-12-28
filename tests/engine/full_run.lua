@@ -1,17 +1,27 @@
--- Goes through a whole run in the real engine, without fighting: it wins every sector with the debug
--- commands, picks every reward, and gates on. tests/engine.py starts it and reads the log.
+-- Goes through a whole act in the real engine, without fighting: it wins every fight with the debug
+-- commands, picks something on every screen, votes, and gates on. All players do the same.
+-- tests/engine.py starts it, for every act and faction and for eight players, and reads the log.
 --
 -- Debugging is on, so the mod itself checks each commander and base after every gate (Debug.lua).
 
 local Commander = import('/mods/requiem/modules/sim/Commander.lua')
 local Debug = import('/mods/requiem/modules/sim/Debug.lua')
+local Enemies = import('/mods/requiem/modules/sim/Enemies.lua')
+local Log = import('/mods/requiem/modules/sim/Log.lua')
 local Relics = import('/mods/requiem/modules/sim/Relics.lua')
-local Rewards = import('/mods/requiem/modules/sim/Rewards.lua')
+local Route = import('/mods/requiem/modules/sim/Route.lua')
 local Run = import('/mods/requiem/modules/sim/Run.lua')
+local Save = import('/mods/requiem/modules/sim/Save.lua')
+local Screens = import('/mods/requiem/modules/sim/Screens.lua')
 local Sector = import('/mods/requiem/modules/sim/Sector.lua')
 local Tech = import('/mods/requiem/modules/sim/Tech.lua')
+local Wallet = import('/mods/requiem/modules/sim/Wallet.lua')
 
-local Army = Run.Players()[1]
+-- Which place to vote for at stops 2, 3 and 4. Between them the factions see every kind of place.
+local Paths = { { 1, 1, 1 }, { 2, 2, 2 }, { 3, 3, 2 }, { 2, 3, 2 } }
+
+local Players = Run.Players()
+local Army = Players[1]
 local Failed = 0
 
 local function Check(what, ok)
@@ -25,60 +35,94 @@ local function Phase()
     return Run.State().Phase
 end
 
-local function CountOwn(category)
-    return table.getn(ArmyBrains[Army]:GetListOfUnits(category, false))
-end
-
 --- Spoils everything a gate has to put right.
-local function Spoil(number)
-    local unit = Commander.UnitOf(Army)
+local function Spoil(army)
+    local unit = Commander.UnitOf(army)
     unit:CreateEnhancement(unit.UnitId == 'uel0001' and 'Shield' or 'Teleporter')
     unit:SetHealth(unit, 1000)
     unit:AddVetExperience(3000, true)
-    CreateUnitHPR('uel0201', ArmyBrains[Army].Name, Sector.Get(number).at[1] + 30, 20, Sector.Get(number).at[2], 0, 0, 0)
 end
 
-local function PlaySector(number)
+local function PlayFight(fights)
+    local stop = Route.Where()
     WaitSeconds(6)
-    Check('sector ' .. number .. ' is being played', Phase() == 'sector' and Run.State().Sector == number)
-    local levels = Commander.UnitOf(Army).VetLevel
-    Check('veterancy carried over', number == 1 and levels == 0 or number > 1 and levels > 0)
-    Check('the enemy is there', Sector.Get(number).goal == 'hold' or Sector.Describe().Place ~= nil)
-    Spoil(number)
-    if number == 1 then
-        Debug.Do(Army, 'relic', 'gun')
-        Debug.Do(Army, 'relic', 'engineering')
-    elseif number == 2 then
-        Debug.Do(Army, 'relic', 'nano_repair')
-        Debug.Do(Army, 'relic', 'vanguard')
+    Check('the fight at stop ' .. stop .. ' is being played', Phase() == 'sector' and Sector.State().Data == Route.FightHere())
+    Check('there is an opponent for every player', table.getn(Enemies.Active()) == table.getn(Players) and Enemies.CountFighting() == table.getn(Players))
+    for _, army in ipairs(Players) do
+        local levels = Commander.UnitOf(army).VetLevel
+        Check('veterancy of army ' .. army .. ' carried over', fights == 1 and levels == 0 or fights > 1 and levels > 0)
+        Spoil(army)
+        if fights == 1 then
+            Debug.Do(army, 'relic', 'gun')
+            Debug.Do(army, 'relic', 'engineering')
+            Debug.Do(army, 'module', 't2_mex')
+        end
     end
     Debug.Do(Army, 'dump')
     Debug.Do(Army, 'wave')
     WaitSeconds(3)
     Debug.Do(Army, 'win')
-    if number == Sector.Count() then
-        return
+    WaitSeconds(1)
+    Check('something is offered', Phase() == 'stop' and Screens.Describe(Army) ~= nil)
+end
+
+--- Answers a player's screen: the vote as planned, what's free or can be paid, and in the end the last button.
+local function Answer(army, screen, answers)
+    local count = table.getn(screen.Choices)
+    Check('a pick for an old screen is refused', not Screens.Pick(army, screen.Number - 1, 1))
+    Check('a pick that is not there is refused', not Screens.Pick(army, screen.Number, count + 1))
+    local choice = count
+    if screen.Map then
+        choice = Paths[ArmyBrains[Army]:GetFactionIndex()][Route.Where()] or 1
+    elseif answers < 6 then
+        for i = count, 1, -1 do
+            if not screen.Choices[i].Off then
+                choice = i
+            end
+        end
     end
-    for _, kind in ipairs(Sector.Get(number).rewards) do
-        WaitSeconds(2)
-        local offer = Rewards.Describe(Army)
-        Check('a ' .. kind .. ' is offered', Phase() == 'reward' and offer and table.getn(offer.Choices) == 3)
-        Check('a pick for an old offer is refused', not Rewards.Pick(Army, offer.Number - 1, 1))
-        Check('a pick that is not offered is refused', not Rewards.Pick(Army, offer.Number, 4))
-        Check('a pick is taken', Rewards.Pick(Army, offer.Number, 1))
-    end
-    Check('nothing more is offered', Rewards.Describe(Army) == nil)
-    WaitSeconds(8)
+    Check('a pick is taken: ' .. screen.Title .. ', ' .. screen.Choices[choice].Name, Screens.Pick(army, screen.Number, choice))
+end
+
+--- A run goes through a player's profile and back.
+local function CheckSaving()
+    local saved = Save.Pack(Run.State().Act, Players, false)
+    local tech, rq, stop = table.concat(Tech.OwnedBy(Army), ' '), Wallet.Of(Army), Route.Where()
+    Screens.CloseAll()
+    Run.State().Phase = 'waiting'
+    Run.Continue(Army, saved)
+    Check('a saved run goes on where it was', Phase() == 'route' and Route.Where() == stop and Wallet.Of(Army) == rq
+        and table.concat(Tech.OwnedBy(Army), ' ') == tech and Relics.Has(Army, 'gun'))
 end
 
 ForkThread(function()
-    Check('debugging is on', import('/mods/requiem/modules/sim/Log.lua').Debugging)
-    for number = 1, Sector.Count() do
-        PlaySector(number)
+    Log.SetDebugging(true)
+    WaitSeconds(2)
+    local fights, saved = 0, false
+    local answers = {}
+    for _ = 1, 600 do
+        if Phase() == 'sector' then
+            fights = fights + 1
+            PlayFight(fights)
+        elseif Phase() == 'won' or Phase() == 'lost' then
+            break
+        elseif Phase() == 'route' and not saved then
+            saved = true
+            CheckSaving()
+        end
+        for _, army in ipairs(Players) do
+            local screen = Screens.Describe(army)
+            if screen then
+                answers[screen.Title .. army] = (answers[screen.Title .. army] or 0) + 1
+                Answer(army, screen, answers[screen.Title .. army])
+            end
+        end
+        WaitSeconds(0.5)
     end
-    Check('four technologies', table.getn(Tech.OwnedBy(Army)) == 4)
-    Check('four relics besides those given', table.getn(Relics.OwnedBy(Army)) >= 7)
-    WaitSeconds(3)
-    Check('the run is won', Phase() == 'won')
+    Check('the act is won', Phase() == 'won')
+    Check('the boss was the last of at least two fights', fights >= 2 and Route.KindHere() == 'boss')
+    for _, army in ipairs(Players) do
+        Check('army ' .. army .. ' has a technology and its relics', table.getn(Tech.OwnedBy(army)) > 0 and table.getn(Relics.OwnedBy(army)) >= 2)
+    end
     LOG('Requiem test: finished with ' .. Failed .. ' failure(s)')
 end)

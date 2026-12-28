@@ -2,6 +2,10 @@
 
 local Bases = import('/mods/requiem/data/bases.lua')
 local Log = import('/mods/requiem/modules/sim/Log.lua')
+local Modules = import('/mods/requiem/modules/sim/Modules.lua')
+
+-- What stands on a deposit.
+local OnDeposit = { mex = true, t2Mex = true, hydro = true }
 
 --- Every part of the base at a stop, one entry for each unit.
 ---@param act number
@@ -19,6 +23,23 @@ function PartsAt(act, stop)
         end
     end
     return parts
+end
+
+--- What a player's base has: its own parts, changed by the player's modules. What needs a deposit
+--- comes first, before anything else can be put on one.
+---@param army number
+---@return string[]
+function PartsOf(army, act, stop)
+    local parts = Modules.Apply(army, PartsAt(act, stop))
+    local sorted = {}
+    for _, first in ipairs({ true, false }) do
+        for _, part in ipairs(parts) do
+            if (OnDeposit[part] or false) == first then
+                table.insert(sorted, part)
+            end
+        end
+    end
+    return sorted
 end
 
 --- The unit a faction uses for a part, or nil for a faction without bases.
@@ -40,10 +61,10 @@ function Place(brain, act, stop)
     local x, z = brain:GetArmyStartPos()
     local faction = brain:GetFactionIndex()
     local placed = 0
-    for _, part in ipairs(PartsAt(act, stop)) do
+    for _, part in ipairs(PartsOf(brain.Army, act, stop)) do
         local id = UnitIdOf(faction, part)
         local unit
-        if id and part == 'mex' then
+        if id and OnDeposit[part] then
             unit = brain:CreateResourceBuildingNearest(id, x, z)
         elseif id then
             unit = brain:CreateUnitNearSpot(id, x, z)

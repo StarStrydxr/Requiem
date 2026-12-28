@@ -7,7 +7,7 @@ do
     Callbacks.RequiemPick = function(data)
         local army = GetCurrentCommandSourceArmy()
         if army and data and ScenarioInfo.requiem then
-            if import(Requiem .. 'Rewards.lua').Pick(army, data.Number, data.Choice) then
+            if import(Requiem .. 'Screens.lua').Pick(army, data.Number, data.Choice) then
                 import(Requiem .. 'Run.lua').SyncRun()
             end
         end
@@ -16,6 +16,13 @@ do
     Callbacks.RequiemSeed = function(data)
         if data and ScenarioInfo.requiem then
             import(Requiem .. 'Run.lua').SetSeed(data.Seed)
+        end
+    end
+
+    Callbacks.RequiemContinue = function(data)
+        local army = GetCurrentCommandSourceArmy()
+        if army and data and ScenarioInfo.requiem then
+            import(Requiem .. 'Run.lua').Continue(army, data.Run)
         end
     end
 

@@ -1,5 +1,6 @@
 -- The base each player gates in with. Every step keeps what the steps before it added.
--- Free steps are all T1: better parts come from base modules.
+-- Free steps are all T1: better parts come from base modules. The energy storage is there from the
+-- start because a commander can't overcharge without one, and that's how support commanders are killed.
 -- The README's table shows these steps to players, and tests/run.py checks that the two agree.
 
 -- A unit's id is its faction's prefix and its part's ending: 'ue' and 'b1103' make 'ueb1103'.
@@ -16,11 +17,23 @@ Parts = {
     antiAir = 'b2104',
     radar = 'b3101',
     massStorage = 'b1106',
+    energyStorage = 'b1105',
+
+    -- Only from base modules.
+    t2Mex = 'b1202',
+    t2Power = 'b1201',
+    t2LandFactory = 'b0201',
+    t3LandFactory = 'b0301',
+    t2AirFactory = 'b0202',
+    hydro = 'b1102',
+    shield = 'b4202',
+    missileDefence = 'b4201',
+    t2PointDefence = 'b2301',
 }
 
 -- From which act and stop on, and what it adds: { part, how many }.
 Steps = {
-    { act = 1, stop = 1, adds = { { 'mex', 4 }, { 'power', 4 }, { 'landFactory', 1 }, { 'engineer', 2 } } },
+    { act = 1, stop = 1, adds = { { 'mex', 4 }, { 'power', 4 }, { 'energyStorage', 1 }, { 'landFactory', 1 }, { 'engineer', 2 } } },
     { act = 1, stop = 3, adds = { { 'pointDefence', 1 } } },
     { act = 2, stop = 1, adds = { { 'airFactory', 1 }, { 'radar', 1 } } },
     { act = 2, stop = 3, adds = { { 'antiAir', 1 }, { 'engineer', 2 } } },

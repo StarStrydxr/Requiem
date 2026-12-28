@@ -2,34 +2,47 @@
 
 local Buff = import('/lua/sim/buff.lua')
 local Commander = import('/mods/requiem/modules/sim/Commander.lua')
-local Enemies = import('/mods/requiem/data/enemies.lua')
 local Data = import('/mods/requiem/data/relics.lua')
+local Enemies = import('/mods/requiem/data/enemies.lua')
 local Log = import('/mods/requiem/modules/sim/Log.lua')
 
-local VanguardSize = 6
+-- What the relics with an effect do, before and after a workshop.
+local VanguardSize = { 6, 12 }
+local CorpsSize = { 4, 8 }
+local Earnings = { 1.25, 1.5 }
+local WindsPerSector = { 1, 2 }
 local SecondWindBelow = 0.25
 
--- army -> ids, oldest first
-local Owned = {}
+local Engineers = { 'uel0105', 'ual0105', 'url0105', 'xsl0105' }
 
--- army -> whether second wind has been used in this sector
-local WindUsed = {}
+-- army -> ids, oldest first, and army -> id -> true for those a workshop improved
+local Owned, Improved = {}, {}
+
+-- army -> how often second wind was used in this sector
+local WindsUsed = {}
+
+local function BuffName(id, improved)
+    return 'Requiem_' .. id .. (improved and '_improved' or '')
+end
 
 for _, relic in ipairs(Data.Relics) do
-    if relic.buff then
-        BuffBlueprint {
-            Name = 'Requiem_' .. relic.id,
-            DisplayName = relic.name,
-            BuffType = 'REQUIEM_' .. string.upper(relic.id),
-            Stacks = 'REPLACE',
-            Duration = -1,
-            Affects = relic.buff,
-        }
+    for _, version in ipairs({ { relic.buff, false }, { relic.better and relic.better.buff, true } }) do
+        if version[1] then
+            BuffBlueprint {
+                Name = BuffName(relic.id, version[2]),
+                DisplayName = relic.name,
+                BuffType = 'REQUIEM_' .. string.upper(relic.id),
+                Stacks = 'REPLACE',
+                Duration = -1,
+                Affects = version[1],
+            }
+        end
     end
 end
 
 function Reset(army)
     Owned[army] = {}
+    Improved[army] = {}
 end
 
 function Find(id)
@@ -53,18 +66,27 @@ function OwnedBy(army)
     return Owned[army]
 end
 
+function IsImproved(army, id)
+    return Improved[army][id] == true
+end
+
+--- 1, or 2 once it's improved. 0 without the relic.
+local function Level(army, id)
+    return Has(army, id) and (Improved[army][id] and 2 or 1) or 0
+end
+
 function Give(army, id)
     if Has(army, id) then
         return
     end
     local item = Find(id).item
     if item then
-        local unitId = Commander.UnitOf(army).UnitId
-        if not item[unitId] then
-            Log.Info(id .. ' does nothing for ' .. unitId)
+        local upgrade = item[Commander.UnitIdOf(army)]
+        if not upgrade then
+            Log.Info(id .. ' does nothing for ' .. Commander.UnitIdOf(army))
             return
         end
-        Commander.GiveItem(army, unitId, item[unitId])
+        Commander.GiveItem(army, upgrade)
     end
     table.insert(Owned[army], id)
     Log.Info('army ' .. army .. ' took ' .. id)
@@ -73,12 +95,11 @@ end
 --- The relics a player could be offered now.
 ---@return string[]
 function Available(army)
-    local unit = Commander.UnitOf(army)
     local ids = {}
     for _, relic in ipairs(Data.Relics) do
         if not Has(army, relic.id) then
-            local item = relic.item and relic.item[unit.UnitId]
-            if not relic.item or item and Commander.Fits(army, unit.Blueprint.Enhancements, item) then
+            local item = relic.item and relic.item[Commander.UnitIdOf(army)]
+            if not relic.item or item and Commander.Fits(army, item) then
                 table.insert(ids, relic.id)
             end
         end
@@ -86,19 +107,61 @@ function Available(army)
     return ids
 end
 
+--- The relics a workshop can still improve.
+---@return string[]
+function Improvable(army)
+    local ids = {}
+    for _, id in ipairs(Owned[army]) do
+        local better = Find(id).better
+        if better and not Improved[army][id] and (not better.item or better.item[Commander.UnitIdOf(army)]) then
+            table.insert(ids, id)
+        end
+    end
+    return ids
+end
+
+function Improve(army, id)
+    Improved[army][id] = true
+    local better = Find(id).better
+    if better.item then
+        Commander.GiveItem(army, better.item[Commander.UnitIdOf(army)])
+    end
+    Log.Info('army ' .. army .. ' improved ' .. id)
+end
+
+--- What a player's earnings are multiplied by.
+---@return number
+function EarningsOf(army)
+    return Earnings[Level(army, 'quartermaster')] or 1
+end
+
+local function PlaceUnits(brain, id, count)
+    local x, z = brain:GetArmyStartPos()
+    for _ = 1, count do
+        if not brain:CreateUnitNearSpot(id, x, z) then
+            Log.Error('no place for ' .. id .. ' of ' .. brain.Nickname)
+        end
+    end
+end
+
+--- Makes every weapon of a unit do more damage. FAF's `Damage` buff can't be used: it changes a number
+--- that projectiles don't look at, and it fails on units with a weapon that does no damage.
+local function Sharpen(unit, multiplier)
+    for i = 1, unit:GetWeaponCount() do
+        local weapon = unit:GetWeapon(i)
+        local damage = weapon.Blueprint.Damage or 0
+        if damage > 0 and weapon.Label ~= 'DeathWeapon' and weapon.Label ~= 'DeathImpact' then
+            weapon:AddDamageMod(damage * (multiplier - 1))
+        end
+    end
+end
+
 --- The player has gated into a sector.
 ---@param brain AIBrain
 function OnSector(army, brain)
-    WindUsed[army] = false
-    if Has(army, 'vanguard') then
-        local x, z = brain:GetArmyStartPos()
-        local id = Enemies.Units.tank[brain:GetFactionIndex()]
-        for _ = 1, VanguardSize do
-            if not brain:CreateUnitNearSpot(id, x, z) then
-                Log.Error('no place for a vanguard tank of ' .. brain.Nickname)
-            end
-        end
-    end
+    WindsUsed[army] = 0
+    PlaceUnits(brain, Enemies.Units.tank[brain:GetFactionIndex()], VanguardSize[Level(army, 'vanguard')] or 0)
+    PlaceUnits(brain, Engineers[brain:GetFactionIndex()], CorpsSize[Level(army, 'engineer_corps')] or 0)
 end
 
 --- Once a second: buffs units that are new, and watches the commander.
@@ -106,20 +169,26 @@ end
 function Update(army, brain)
     for _, id in ipairs(Owned[army]) do
         local relic = Find(id)
-        if relic.buff then
+        local now = Improved[army][id] and relic.better or relic
+        if relic.buff or relic.damage then
             for _, unit in ipairs(brain:GetListOfUnits(relic.on(), false)) do
                 unit.RequiemRelics = unit.RequiemRelics or {}
                 if not unit.RequiemRelics[id] and not unit.Dead and unit:GetFractionComplete() == 1 then
                     unit.RequiemRelics[id] = true
-                    Buff.ApplyBuff(unit, 'Requiem_' .. id)
+                    if now.damage then
+                        Sharpen(unit, now.damage)
+                    else
+                        Buff.ApplyBuff(unit, BuffName(id, Improved[army][id]))
+                    end
                 end
             end
         end
     end
-    if Has(army, 'second_wind') and not WindUsed[army] and Commander.IsAlive(army) then
+    local winds = WindsPerSector[Level(army, 'second_wind')]
+    if winds and WindsUsed[army] < winds and Commander.IsAlive(army) then
         local unit = Commander.UnitOf(army)
         if unit:GetHealth() < unit:GetMaxHealth() * SecondWindBelow then
-            WindUsed[army] = true
+            WindsUsed[army] = WindsUsed[army] + 1
             unit:SetHealth(unit, unit:GetMaxHealth())
             Log.Info('second wind repaired army ' .. army .. "'s commander")
         end

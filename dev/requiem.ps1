@@ -1,8 +1,10 @@
-# What install.bat and play.bat do:
+# What the .bat files here do:
 #
-#   requiem.ps1 install                         copies the mod and its map to where the game looks for them,
+#   requiem.ps1 install                         copies the mod and its maps to where the game looks for them,
 #                                               with debugging on
-#   requiem.ps1 play [faction] [options]        does that, then starts the prototype on your own engine
+#   requiem.ps1 play [act] [faction] [options]  does that, then starts an act on your own engine
+#   requiem.ps1 release <version>               gets the repository ready for a release: the version in the
+#                                               changelog, and the mod's own version and uid
 #
 # It copies instead of linking, because the FAF client can delete a mod folder it replaces, and
 # through a link that would be this repository.
@@ -23,6 +25,14 @@ function Get-Vault {
     return Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'My Games\Gas Powered Games\Supreme Commander Forged Alliance'
 }
 
+# Whether a folder is a copy of ours: a file in it says so.
+function Test-Ours($folder, $marker, $text) {
+    foreach ($file in @(Get-ChildItem -Path (Join-Path $folder $marker) -ErrorAction SilentlyContinue)) {
+        if ([IO.File]::ReadAllText($file.FullName).Contains($text)) { return $true }
+    }
+    return $false
+}
+
 # Replaces an earlier copy of a folder. Anything there that isn't one is left alone.
 function Copy-ToVault($vault, $folder, $marker, $text) {
     $from = Join-Path $repo $folder
@@ -31,8 +41,7 @@ function Copy-ToVault($vault, $folder, $marker, $text) {
         if ((Get-Item -LiteralPath $to -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
             throw "$to is a link to another folder. Remove the link, then run this again."
         }
-        $file = Join-Path $to $marker
-        if (-not (Test-Path -LiteralPath $file) -or -not [IO.File]::ReadAllText($file).Contains($text)) {
+        if (-not (Test-Ours $to $marker $text)) {
             throw "$to is there already, and it isn't Requiem. Move it away, then run this again."
         }
         Remove-Item -LiteralPath $to -Recurse -Force
@@ -46,10 +55,20 @@ function Install-Requiem {
     $vault = Get-Vault
     Write-Host 'Copying Requiem to your mods and maps:'
     Copy-ToVault $vault (Join-Path 'mods' 'requiem') 'mod_info.lua' 'github.com/StarStrydxr/Requiem'
-    Copy-ToVault $vault (Join-Path 'maps' 'requiem_proto') 'requiem_proto_scenario.lua' 'requiem = {'
+    $maps = @(Get-ChildItem -LiteralPath (Join-Path $repo 'maps') -Directory | ForEach-Object { $_.Name })
+    foreach ($map in $maps) {
+        Copy-ToVault $vault (Join-Path 'maps' $map) '*_scenario.lua' 'requiem = {'
+    }
+    # Maps of older versions, which this one doesn't have.
+    foreach ($old in @(Get-ChildItem -Path (Join-Path $vault 'maps/requiem_*') -Directory -ErrorAction SilentlyContinue)) {
+        if ($maps -notcontains $old.Name -and (Test-Ours $old.FullName '*_scenario.lua' 'requiem = {')) {
+            Remove-Item -LiteralPath $old.FullName -Recurse -Force
+            Write-Host "  removed $($old.FullName), from an older version"
+        }
+    }
     # Players get debugging off. Whoever installs from the repository is working on it.
     $options = Join-Path $vault 'mods/requiem/lua/AI/LobbyOptions/lobbyoptions.lua'
-    [IO.File]::WriteAllText($options, [IO.File]::ReadAllText($options).Replace('default = 1,', 'default = 2,'))
+    [IO.File]::WriteAllText($options, [IO.File]::ReadAllText($options).Replace('default = 1, -- debugging', 'default = 2, -- debugging'))
     Write-Host 'Debugging is on in this copy. Released copies have it off.'
 }
 
@@ -72,15 +91,21 @@ function Get-Engine {
     return $answer
 }
 
-function Start-Prototype($options) {
+function Start-Act($options) {
+    $act = '1'
+    if ($options.Count -gt 0 -and $options[0] -match '^[1-3]$') {
+        $act = $options[0]
+        $options = @($options | Select-Object -Skip 1)
+    }
     $faction = 'uef'
     if ($options.Count -gt 0 -and $factions -contains $options[0]) {
         $faction = $options[0]
         $options = @($options | Select-Object -Skip 1)
     }
     $uid = [regex]::Match([IO.File]::ReadAllText((Join-Path $repo 'mods/requiem/mod_info.lua')), 'uid = "([^"]+)"').Groups[1].Value
+    $map = (Get-ChildItem -Path (Join-Path $repo "maps/requiem_act$act.v*") -Directory | Select-Object -Last 1).Name
     $engine = Get-Engine
-    $arguments = @('--mod', $uid, '--map', '/maps/requiem_proto/requiem_proto_scenario.lua', '--player', '1', '--armies', '1',
+    $arguments = @('--mod', $uid, '--map', "/maps/$map/requiem_act${act}_scenario.lua", '--player', '1', '--armies', '1',
         '--faction', $faction, '--victory', 'sandbox', '--log', "`"$log`"") + $options
     Write-Host ''
     Write-Host "Starting $engine"
@@ -98,14 +123,46 @@ function Start-Prototype($options) {
     }
 }
 
+# Everything a release needs changed. .github/workflows/release.yml publishes it once it's pushed.
+function Set-Release($version) {
+    while (-not $version) { $version = (Read-Host 'Which version, for example v0.3.0?').Trim() }
+    if ($version -notmatch '^v') { $version = "v$version" }
+    if ($version -notmatch '^v\d+\.\d+\.\d+$') { throw "'$version' isn't a version. It looks like v0.3.0." }
+
+    $changelog = Join-Path $repo 'CHANGELOG.md'
+    $text = [IO.File]::ReadAllText($changelog)
+    if ($text -match "(?m)^## $([regex]::Escape($version))\r?$") { throw "$version is in CHANGELOG.md already." }
+    $new = [regex]::Match($text, '(?ms)^## Unreleased\r?\n(.*?)(?=^## |\z)')
+    if (-not $new.Success -or -not $new.Groups[1].Value.Trim()) {
+        throw 'CHANGELOG.md has nothing under "## Unreleased". Write there what is new for players, then run this again.'
+    }
+    [IO.File]::WriteAllText($changelog, $text.Remove($new.Index, '## Unreleased'.Length).Insert($new.Index, "## $version"))
+
+    $info = Join-Path $repo 'mods/requiem/mod_info.lua'
+    $text = [IO.File]::ReadAllText($info)
+    $number = 1 + [int][regex]::Match($text, '(?m)^version = (\d+)').Groups[1].Value
+    # A new uid, or the game would take the new version and an old one for the same mod.
+    $text = [regex]::Replace($text, '(?m)^version = \d+', "version = $number")
+    $text = [regex]::Replace($text, '(?m)^uid = "[^"]+"', "uid = `"$([guid]::NewGuid())`"")
+    [IO.File]::WriteAllText($info, $text)
+
+    Write-Host "$version is ready: the mod is now version $number, with a new uid."
+    Write-Host 'Commit CHANGELOG.md and mod_info.lua and push them. GitHub then tests and publishes it by itself:'
+    Write-Host '  https://github.com/StarStrydxr/Requiem/actions'
+}
+
 try {
+    if ($args[0] -eq 'release') {
+        Set-Release $args[1]
+        exit 0
+    }
     Install-Requiem
     if ($args[0] -eq 'play') {
-        Start-Prototype @($args | Select-Object -Skip 1)
+        Start-Act @($args | Select-Object -Skip 1)
     } else {
         Write-Host ''
         Write-Host 'To play: start your engine, turn on Requiem in the Mods Manager, then choose Skirmish,'
-        Write-Host 'pick the map "Requiem prototype" and launch.'
+        Write-Host 'pick the map "Requiem act 1: The Verge" and launch.'
     }
 } catch {
     Write-Host ''

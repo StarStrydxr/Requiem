@@ -1,3 +1,0 @@
-This is not a map. FAF only loads a map folder that has a .scmap, a _save.lua, a _scenario.lua and a
-_script.lua in it. This folder borrows Seton's Clutch from your copy of the game, so the first two are
-only here to be found: requiem_proto_scenario.lua says where the real ones are.

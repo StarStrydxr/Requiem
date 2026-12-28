@@ -35,6 +35,11 @@ function OwnedBy(army)
     return Owned[army]
 end
 
+--- Technologies can't be improved. Relics and base modules, which are asked the same, can.
+function IsImproved()
+    return false
+end
+
 function Give(army, id)
     if Has(army, id) then
         return
@@ -42,6 +47,13 @@ function Give(army, id)
     table.insert(Owned[army], id)
     ScenarioFramework.RemoveRestriction(army, Find(id).units())
     Log.Info('army ' .. army .. ' unlocked ' .. id)
+end
+
+--- From this act on, more of them are offered.
+local Act = 1
+
+function StartAct(act)
+    Act = act
 end
 
 --- The technologies a player could be offered now.
@@ -52,10 +64,11 @@ function Available(army, hasRelic)
     for _, technology in ipairs(Data.Technologies) do
         if not Has(army, technology.id) then
             local usable = not technology.needs
+            local early = Act < (technology.act or 1)
             for _, need in ipairs(technology.needs or {}) do
                 usable = usable or Has(army, need) or hasRelic(army, need)
             end
-            if usable then
+            if usable and not early then
                 table.insert(ids, technology.id)
             end
         end

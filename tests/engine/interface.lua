@@ -1,10 +1,11 @@
--- Plays a sector through the interface, as a player's clicks would. It runs in the interface's Lua
+-- Plays a fight through the interface, as a player's clicks would. It runs in the interface's Lua
 -- (`--ui-lua`), so it needs `--headless-with-ui`. tests/engine.py starts it and reads the log.
 
 local Debug = import('/mods/requiem/modules/ui/Debug.lua')
 local EnhancementCommon = import('/lua/enhancementcommon.lua')
 local Hud = import('/mods/requiem/modules/ui/Hud.lua')
-local Rewards = import('/mods/requiem/modules/ui/Rewards.lua')
+local Prefs = import('/lua/user/prefs.lua')
+local Screens = import('/mods/requiem/modules/ui/Screens.lua')
 
 local Failed = 0
 
@@ -36,8 +37,14 @@ local function Shows(text)
     end
 end
 
+local function Choices(count)
+    return function()
+        return table.getn(Screens.Choices) == count
+    end
+end
+
 ForkThread(function()
-    WaitUntil('the panel shows the first sector', Shows('Sector 1 of 5'))
+    WaitUntil('the panel shows the first fight', Shows('Act 1, stop 1 of 5:'))
     WaitUntil('the build menu hides locked upgrades', function()
         return EnhancementCommon.GetRestricted().Shield and EnhancementCommon.GetRestricted().HeavyAntiMatterCannon
     end)
@@ -48,17 +55,25 @@ ForkThread(function()
         return EnhancementCommon.GetRestricted().Shield and not EnhancementCommon.GetRestricted().HeavyAntiMatterCannon
     end)
     Click(Debug.Rows.win)
-    WaitUntil('winning shows', Shows('Sector won'))
-    WaitUntil('three technologies to choose from', function() return table.getn(Rewards.Cards) == 3 end)
-    Click(Rewards.Cards[2])
-    Check('the cards close at once', table.getn(Rewards.Cards) == 0)
-    WaitUntil('three relics to choose from', function() return table.getn(Rewards.Cards) == 3 end)
-    Click(Rewards.Cards[3])
+    WaitUntil('three technologies to choose from', Choices(3))
+    Check('RQ is paid', Shows('RQ')() and not Shows(' 0 RQ')())
+    Click(Screens.Choices[2])
+    Check('the cards close at once', table.getn(Screens.Choices) == 0)
+    WaitUntil('the route is next', Shows('Choose where to go'))
+    WaitUntil('with three places to go', Choices(3))
+    WaitUntil('the run is in the profile', function()
+        local saved = Prefs.GetFromCurrentProfile('RequiemRun')
+        return saved and saved.Act == 1 and saved.Route.Stop == 1
+    end)
+    Click(Screens.Choices[2])
     WaitUntil('the gate counts down', Shows('Gating out in'))
-    WaitUntil('the panel shows the second sector', Shows('Sector 2 of 5'))
-    Check('no cards are left', table.getn(Rewards.Cards) == 0)
+    WaitUntil('the panel shows the second fight', Shows('stop 2 of 5:'))
+    Check('no cards are left', table.getn(Screens.Choices) == 0)
     WaitSeconds(3)
     Click(Debug.Rows.lose)
     WaitUntil('losing shows', Shows('Run lost'))
+    WaitUntil('a lost run is not in the profile', function()
+        return not Prefs.GetFromCurrentProfile('RequiemRun')
+    end)
     LOG('Requiem test: finished with ' .. Failed .. ' failure(s)')
 end)

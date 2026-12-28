@@ -8,25 +8,28 @@ local UIUtil = import('/lua/ui/uiutil.lua')
 local Window = import('/lua/maui/window.lua').Window
 local Layouter = LayoutHelpers.ReusedLayoutFor
 
+local Modules = import('/mods/requiem/data/modules.lua').Modules
 local Relics = import('/mods/requiem/data/relics.lua').Relics
 local Technologies = import('/mods/requiem/data/tech.lua').Technologies
 
 local ButtonColour, OverColour = 'cc22333a', 'cc4a6a78'
-local ColumnWidth, RowHeight, Gap = 150, 18, 2
-local LogLines, LogWidth = 8, 84
+local ColumnWidth, RowHeight, Gap = 142, 18, 2
+local LogLines, LogWidth = 8, 100
 
 -- What the first column's buttons say, and the command each sends.
 Commands = {
-    { 'Win this sector', 'win' },
+    { 'Win this fight', 'win' },
     { 'Lose the run', 'lose' },
-    { 'Gate to the next', 'gate' },
-    { 'Restart this sector', 'again' },
+    { 'Go to the next fight', 'gate' },
+    { 'Restart this fight', 'again' },
     { 'Skip 30 seconds', 'skip' },
-    { 'Send a wave', 'wave' },
+    { 'Everyone sends a wave', 'wave' },
     { 'Kill every enemy', 'kill' },
     { 'Fill mass and energy', 'resources' },
     { 'Commander safe on/off', 'safe' },
     { 'Commander to 20%', 'hurt' },
+    { '200 RQ', 'rq' },
+    { 'A RAS fragment', 'fragment' },
     { 'Write state to the log', 'dump' },
 }
 
@@ -56,8 +59,8 @@ local function CreateRow(parent, label, command, id)
 end
 
 local function CreatePanel(parent)
-    local rows = math.max(table.getn(Commands), table.getn(Technologies), table.getn(Relics)) + 1
-    local width = 3 * ColumnWidth + 4 * 6 + 14
+    local rows = math.max(table.getn(Commands), table.getn(Technologies), table.getn(Relics), table.getn(Modules)) + 1
+    local width = 4 * ColumnWidth + 5 * 6 + 14
     local height = rows * (RowHeight + Gap) + (LogLines + 1) * 14 + 58
     -- Beside the minimap. It can be dragged, and opens where it was left.
     local left, top = 250, 180
@@ -90,6 +93,7 @@ local function CreatePanel(parent)
     Column(1, 'Run', Commands)
     Column(2, 'Give a technology', Gifts(Technologies, 'tech'))
     Column(3, 'Give a relic', Gifts(Relics, 'relic'))
+    Column(4, 'Give a base module', Gifts(Modules, 'module'))
 
     local function Line(number)
         local line = UIUtil.CreateText(group, '', 11, UIUtil.bodyFont)
@@ -109,7 +113,7 @@ end
 local function CreateOpenButton(parent)
     local button = Bitmap(parent)
     button:SetSolidColor(ButtonColour)
-    Layouter(button):AtTopCenterIn(parent, 74, 275):Width(90):Height(20):Over(parent, 20):End()
+    Layouter(button):AtTopCenterIn(parent, 74, -290):Width(90):Height(20):Over(parent, 20):End()
     button.Label = UIUtil.CreateText(button, 'Debug', 12, UIUtil.bodyFont)
     Layouter(button.Label):AtCenterIn(button):Over(button, 5):DisableHitTest():End()
     button.HandleEvent = function(self, event)

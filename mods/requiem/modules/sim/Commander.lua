@@ -1,7 +1,8 @@
 -- The commander's rules: what a player's items put on it at a gate, and what it may build.
 -- What each upgrade is allowed to do is data: /mods/requiem/data/upgrades.lua.
 
-local Upgrades = import('/mods/requiem/data/upgrades.lua').Upgrades
+local Data = import('/mods/requiem/data/upgrades.lua')
+local Upgrades = Data.Upgrades
 local Log = import('/mods/requiem/modules/sim/Log.lua')
 
 local Ras = 'ResourceAllocation'
@@ -10,8 +11,9 @@ local FragmentsForRas = 3
 -- The mod can be switched on in an ordinary game, which it must leave alone.
 local Running = false
 
--- By army: Items (upgrades, oldest first), Blueprints (upgrade -> true), Fragments (how many), and
--- Unit (the commander), Experience (its veterancy when it last left a sector).
+-- By army: UnitId and Enhancements (its commander's, from the blueprint), Items (upgrades, oldest
+-- first), Blueprints (upgrade -> true), Fragments (how many), Unit (the commander, once there is one),
+-- Experience (its veterancy when it last left a sector).
 local Players = {}
 
 local function PlayerOf(army)
@@ -27,6 +29,19 @@ function StartRun()
     Players = {}
 end
 
+--- Tells which commander a player has. Everything about its upgrades comes from its blueprint, so
+--- that a player whose commander is dead can still be offered some.
+function Enlist(army, unitId, enhancements)
+    local player = PlayerOf(army)
+    player.UnitId = unitId
+    player.Enhancements = enhancements
+end
+
+---@return string
+function UnitIdOf(army)
+    return PlayerOf(army).UnitId
+end
+
 --- What an upgrade may do: 'start', 'never', 'ras', or 'unlisted'.
 ---@param unitId string
 ---@param upgrade string
@@ -38,7 +53,8 @@ end
 
 --- An item: this upgrade is on the commander at the start of every sector from now on.
 ---@return boolean given false if it can't be a starting upgrade, or the player has it
-function GiveItem(army, unitId, upgrade)
+function GiveItem(army, upgrade)
+    local unitId = UnitIdOf(army)
     if RuleOf(unitId, upgrade) ~= 'start' then
         Log.Error(upgrade .. " can't be a starting upgrade of " .. unitId)
         return false
@@ -55,13 +71,33 @@ end
 
 --- A blueprint: this upgrade can be built during a sector. The next gate strips it.
 ---@return boolean given
-function GiveBlueprint(army, unitId, upgrade)
+function GiveBlueprint(army, upgrade)
+    local unitId = UnitIdOf(army)
     if RuleOf(unitId, upgrade) ~= 'never' then
         Log.Error('there is no blueprint for ' .. upgrade .. ' of ' .. unitId)
         return false
     end
     PlayerOf(army).Blueprints[upgrade] = true
     return true
+end
+
+--- The blueprints a player doesn't have yet, in an order that's the same for everyone.
+---@return string[]
+function BlueprintsFor(army)
+    local player = PlayerOf(army)
+    local upgrades = {}
+    for upgrade, rule in pairs(Upgrades[player.UnitId]) do
+        if rule == 'never' and not player.Blueprints[upgrade] then
+            table.insert(upgrades, upgrade)
+        end
+    end
+    table.sort(upgrades)
+    return upgrades
+end
+
+--- What players call an upgrade that a blueprint unlocks.
+function NameOf(army, upgrade)
+    return Data.Names[UnitIdOf(army)][upgrade]
 end
 
 --- One of the three fragments of first-stage RAS. The third makes it a starting upgrade.
@@ -99,10 +135,10 @@ end
 --- What to put on a player's new commander at a gate, in order. Two items that want the same slot
 --- can't both be on: the newer one is.
 ---@param army number
----@param enhancements table the commander's Blueprint.Enhancements
 ---@return string[]
-function StartingUpgrades(army, enhancements)
+function StartingUpgrades(army)
     local items = PlayerOf(army).Items
+    local enhancements = PlayerOf(army).Enhancements
     local taken = {} -- slot -> the chain that has it
     local upgrades = {}
     for i = table.getn(items), 1, -1 do
@@ -125,7 +161,8 @@ end
 --- Whether an upgrade fits beside what the player's items already put on: false if it would take
 --- another item's slot. Rewards offer only those that fit.
 ---@return boolean
-function Fits(army, enhancements, upgrade)
+function Fits(army, upgrade)
+    local enhancements = PlayerOf(army).Enhancements
     if not enhancements[upgrade] then
         return false
     end
@@ -177,7 +214,7 @@ function Locked(army)
     local unit = PlayerOf(army).Unit
     local locked = {}
     if unit and not IsDestroyed(unit) then
-        for upgrade in pairs(unit.Blueprint.Enhancements) do
+        for upgrade in pairs(PlayerOf(army).Enhancements) do
             if upgrade ~= 'Slots' and not MayBuild(unit, upgrade) then
                 locked[upgrade] = true
             end
@@ -198,7 +235,7 @@ function IsAlive(army)
     return unit ~= nil and not IsDestroyed(unit) and not unit.Dead
 end
 
---- Notes what the commander keeps when it leaves a sector: its veterancy.
+--- Notes what the commander keeps of a sector: its veterancy.
 function Remember(army)
     local player = PlayerOf(army)
     if IsAlive(army) then
@@ -212,7 +249,7 @@ local function Equip(unit, army)
     if IsDestroyed(unit) or unit.Dead then
         return
     end
-    local upgrades = StartingUpgrades(army, unit.Blueprint.Enhancements)
+    local upgrades = StartingUpgrades(army)
     for _, upgrade in ipairs(upgrades) do
         unit:CreateEnhancement(upgrade)
     end
@@ -225,7 +262,7 @@ end
 ---@param brain AIBrain
 function GateIn(army, brain)
     local player = PlayerOf(army)
-    local unit = CreateInitialArmyUnit(brain.Name, import('/lua/factions.lua').Factions[brain:GetFactionIndex()].InitialUnit)
+    local unit = CreateInitialArmyUnit(brain.Name, player.UnitId)
     player.Unit = unit
     brain.CDR = unit
     unit:SetCustomName(brain.Nickname)
@@ -234,4 +271,45 @@ function GateIn(army, brain)
     end
     unit:PlayCommanderWarpInEffect()
     ForkThread(Equip, unit, army)
+end
+
+--- For a saved run.
+function Pack(army)
+    local player = PlayerOf(army)
+    local blueprints = {}
+    for upgrade in pairs(player.Blueprints) do
+        table.insert(blueprints, upgrade)
+    end
+    table.sort(blueprints)
+    return { UnitId = player.UnitId, Items = player.Items, Blueprints = blueprints, Fragments = player.Fragments, Experience = player.Experience }
+end
+
+--- Takes what `Pack` returned, once it's been through a player's profile. A player could have changed
+--- it, so what the rules don't allow is refused.
+---@return boolean fine
+function Unpack(army, saved)
+    local player = PlayerOf(army)
+    if type(saved) ~= 'table' or saved.UnitId ~= player.UnitId or type(saved.Items) ~= 'table' or type(saved.Blueprints) ~= 'table'
+        or type(saved.Fragments) ~= 'number' or saved.Fragments < 0 or saved.Fragments > FragmentsForRas then
+        return false
+    end
+    for _, upgrade in ipairs(saved.Blueprints) do
+        if not GiveBlueprint(army, upgrade) then
+            return false
+        end
+    end
+    for _, upgrade in ipairs(saved.Items) do
+        -- First-stage RAS comes with its fragments, in the place it was in.
+        if upgrade == Ras then
+            if saved.Fragments ~= FragmentsForRas then
+                return false
+            end
+            table.insert(player.Items, Ras)
+        elseif not GiveItem(army, upgrade) then
+            return false
+        end
+    end
+    player.Fragments = saved.Fragments
+    player.Experience = type(saved.Experience) == 'number' and math.max(0, saved.Experience) or nil
+    return true
 end
