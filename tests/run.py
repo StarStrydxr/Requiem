@@ -20,7 +20,7 @@ except ImportError:
     sys.exit("This needs lupa, which runs Lua from Python: pip install lupa")
 
 REPO = Path(__file__).resolve().parent.parent
-MOD = REPO / "mods" / "gatefall"
+MOD = REPO / "mods" / "requiem"
 FA = REPO.parent / "fa"
 
 COMMANDERS = {"uel0001": "UEF", "ual0001": "Aeon", "url0001": "Cybran", "xsl0001": "Seraphim"}
@@ -62,7 +62,7 @@ ENHANCEMENTS = """{
 
 
 def game():
-    """A Lua state with the game's `import`, reading /mods/gatefall from this repository."""
+    """A Lua state with the game's `import`, reading /mods/requiem from this repository."""
     lua = lua51.LuaRuntime(unpack_returned_tuples=True)
     g = lua.globals()
     g.read_file = lambda path: (REPO / path.lstrip("/")).read_text(encoding="utf-8")
@@ -88,7 +88,7 @@ def game():
 
 def load(path):
     lua = game()
-    return lua, lua.eval("import")(f"/mods/gatefall/{path}")
+    return lua, lua.eval("import")(f"/mods/requiem/{path}")
 
 
 def hook(lua, path):
@@ -234,8 +234,8 @@ class Hooks(unittest.TestCase):
         lua.globals().BeginSession()
         return lua.globals()
 
-    def test_a_gatefall_map_starts_a_run(self):
-        g = self.start("{ gatefall = { act = 1 } }")
+    def test_a_requiem_map_starts_a_run(self):
+        g = self.start("{ requiem = { act = 1 } }")
         made = list(g.Made.values())
         self.assertEqual(len(made), 11)
         self.assertEqual(made.count("urb1103"), 4, "Cybran mexes, for the human player only")
@@ -243,7 +243,7 @@ class Hooks(unittest.TestCase):
         self.assertEqual(len(list(g.Warnings)), 0)
 
     def test_a_part_that_does_not_fit_is_reported(self):
-        g = self.start("{ gatefall = { act = 1 } }", refuse="urb0101")
+        g = self.start("{ requiem = { act = 1 } }", refuse="urb0101")
         self.assertIn("landFactory", g.Warnings[1])
         self.assertIn("base of 10 units", g.Logs[1])
 

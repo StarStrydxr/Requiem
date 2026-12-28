@@ -1,10 +1,10 @@
-name = "Gatefall"
+name = "Requiem"
 uid = "f8dee63a-de0b-4c7b-b594-3b92c5b38b64"
 version = 1
 description = "A path-based roguelike for one to eight players. In development: nothing to play yet."
 author = "StarStrydxr"
 copyright = ""
-url = ""
+url = "https://github.com/StarStrydxr/requiem"
 selectable = true
 enabled = true
 exclusive = false

@@ -1,10 +1,10 @@
-# Gatefall
+# Requiem
 
 A path-based roguelike mod for Supreme Commander: Forged Alliance, for one to eight players.
 
 Your commander gates into hostile ground, fights through a short objective, and gates out again. You choose the route, collect technology, relics and base parts along it, and try to beat three acts. If your commander dies, the run is over.
 
-> **Status: just started.** There's no run to play yet. What exists should load the mod, place your first base and lock your commander's upgrades, but it hasn't been tried in the game yet. This README describes the planned mod, and every number is a starting value to be changed by playtesting. "Gatefall" is a placeholder name.
+> **Status: just started.** There's no run to play yet. What exists should load the mod, place your first base and lock your commander's upgrades, but it hasn't been tried in the game yet. This README describes the planned mod, and every number is a starting value to be changed by playtesting.
 
 **Contents:** [The short version](#the-short-version) · [How to play](#how-to-play) · [Your commander](#your-commander) · [Your base](#your-base) · [Rewards](#rewards) · [The merchant](#the-merchant) · [Co-op](#co-op) · [Modes and difficulty](#modes-and-difficulty) · [Installing](#installing) · [Known limits](#known-limits) · [Still undecided](#still-undecided)
 
@@ -173,8 +173,8 @@ RAS fragments can't be taken into an Expedition.
 There's no release yet. When there is:
 
 1. You need Supreme Commander: Forged Alliance (Steam or GOG) and either the [FAF client](https://www.faforever.com) or [RTS Core Engine](https://github.com/ThomasMonkman/rts-core-engine) with FAF's Lua. The mod is being written for both, but neither has been tested.
-2. Put the `gatefall` folder in your `mods` folder and the three `gatefall_act` folders in your `maps` folder. On Windows both are in `Documents\My Games\Gas Powered Games\Supreme Commander Forged Alliance`. Don't rename the folders.
-3. Start the game, open a lobby, turn on **Gatefall** in the mod list, and choose the act 1 map.
+2. Put the `requiem` folder in your `mods` folder and the three `requiem_act` folders in your `maps` folder. On Windows both are in `Documents\My Games\Gas Powered Games\Supreme Commander Forged Alliance`. Don't rename the folders.
+3. Start the game, open a lobby, turn on **Requiem** in the mod list, and choose the act 1 map.
 
 In a co-op game, everyone needs the same version of the mod and the maps.
 
@@ -195,10 +195,9 @@ A run is saved after every stop. Open the lobby with the act's map and choose **
 - Is the workshop the right choice to offer against the stop 4 merchant? It replaced a repair bay, which had no use once commanders arrived at full health.
 - Is missing one sector's rewards the right penalty for dying in co-op?
 - Should the commander keep its veterancy? Planned as yes.
-- What the mod is called.
 
 ## For contributors
 
 [MAINTAINING.md](MAINTAINING.md) covers how the mod is put together, how to run it, add content, test it and release it. [docs/step-1.md](docs/step-1.md) is what's being worked on now.
 
-Not affiliated with or endorsed by Square Enix, Gas Powered Games or FAForever. No licence has been chosen yet; pick one before the first release.
+Not affiliated with or endorsed by Square Enix, Gas Powered Games or FAForever. No licence has been chosen yet, so please ask before reusing any of it.

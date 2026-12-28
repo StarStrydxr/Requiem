@@ -1,6 +1,6 @@
--- The ready-made base a player gates in with. What's in it is data: /mods/gatefall/data/bases.lua.
+-- The ready-made base a player gates in with. What's in it is data: /mods/requiem/data/bases.lua.
 
-local Bases = import('/mods/gatefall/data/bases.lua')
+local Bases = import('/mods/requiem/data/bases.lua')
 
 --- Every part of the base at a stop, one entry for each unit.
 ---@param act number
@@ -49,7 +49,7 @@ function Place(brain, act, stop)
         if unit then
             placed = placed + 1
         else
-            WARN('Gatefall: no place for ' .. part .. ' of ' .. brain.Nickname)
+            WARN('Requiem: no place for ' .. part .. ' of ' .. brain.Nickname)
         end
     end
     return placed

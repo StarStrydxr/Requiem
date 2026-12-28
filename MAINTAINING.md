@@ -1,4 +1,4 @@
-# Maintaining Gatefall
+# Maintaining Requiem
 
 For whoever looks after the mod. Players want the [README](README.md), which also defines the terms used here.
 
@@ -53,11 +53,11 @@ Players can edit their own profile. That's fine for a co-op mod against the comp
 
 ## Files
 
-The repository is laid out like a FAF vault (`mods/` and `maps/`), so the engine can load it directly. The mod's folder must stay `gatefall`, because the mod loads its own files by that path.
+The repository is laid out like a FAF vault (`mods/` and `maps/`), so the engine can load it directly. The mod's folder must stay `requiem`, because the mod loads its own files by that path.
 
 | File | What it's for | Now |
 |---|---|---|
-| **`mods/gatefall/`** | | |
+| **`mods/requiem/`** | | |
 | `mod_info.lua` | Name, version and `uid` | Yes |
 | `data/upgrades.lua` | Which commander upgrades are banned, allowed, or need fragments | Yes |
 | `data/bases.lua` | The starting base at each step, per faction | Yes |
@@ -76,15 +76,15 @@ The repository is laid out like a FAF vault (`mods/` and `maps/`), so the engine
 | `modules/ui/` | The screens: rewards, merchant, route map, saving | From step 1 |
 | `hook/lua/` | The few places FAF's own files are extended | `simInit.lua`, `sim/units/ACUUnit.lua` |
 | `lua/AI/LobbyOptions/lobbyoptions.lua` | The mod's lobby settings | Step 3 |
-| **`maps/gatefall_proto/`** | The prototype's map. Borrows Seton's Clutch from your own copy of the game | Yes |
+| **`maps/requiem_proto/`** | The prototype's map. Borrows Seton's Clutch from your own copy of the game | Yes |
 | **`tests/run.py`** | Checks the rules and data without the game | Yes |
 | **`dev/play.bat`** | Plays the prototype | Yes |
 
-Released maps will be folders of their own (`gatefall_act1.v0001`), uploaded separately.
+Released maps will be folders of their own (`requiem_act1.v0001`), uploaded separately.
 
 Keep rules out of `data/` and numbers out of `modules/`. Someone balancing the game shouldn't need to read code.
 
-A map starts a run by having a `gatefall = { act = 1 }` table in its scenario file. With the mod switched on, every other map plays as usual.
+A map starts a run by having a `requiem = { act = 1 }` table in its scenario file. With the mod switched on, every other map plays as usual.
 
 ## The rules that must hold
 
@@ -127,10 +127,10 @@ The interface only asks. The sim checks the price, the stock and the player's RQ
 
 ```lua
 -- hook/lua/SimCallbacks.lua
-Callbacks.GatefallBuy = function(data)
+Callbacks.RequiemBuy = function(data)
     local army = GetCurrentCommandSourceArmy()
     if not army then return end
-    import('/mods/gatefall/modules/sim/Shop.lua').Buy(army, data.Slot)
+    import('/mods/requiem/modules/sim/Shop.lua').Buy(army, data.Slot)
 end
 ```
 
@@ -268,7 +268,7 @@ dev\play.bat
 
 Add a faction (`aeon`, `cybran`, `seraphim`) to play as one other than UEF. On other systems, run the `cargo run` line from that file inside the engine's folder.
 
-**What you should see now:** your commander on Seton's Clutch with 4 mexes, 4 power generators, a land factory and 2 engineers around it. Ordering any commander upgrade does nothing. `game.log`, in this repository's folder, has the line `Gatefall: act 1 starts for army 1 with a base of 11 units`.
+**What you should see now:** your commander on Seton's Clutch with 4 mexes, 4 power generators, a land factory and 2 engineers around it. Ordering any commander upgrade does nothing. `game.log`, in this repository's folder, has the line `Requiem: act 1 starts for army 1 with a base of 11 units`.
 
 Adding `--enable-disk-watch` to the command reloads files as you edit them, in a local game.
 
@@ -290,8 +290,8 @@ To run it with a released engine instead, start the program with the same option
 2. Run a sector without a window, from the engine's folder, and look for Lua errors:
 
    ```sh
-   cargo run --release -- --headless-with-ui --vault ../gatefall --mod <uid from mod_info.lua> \
-       --map /maps/gatefall_proto/gatefall_proto_scenario.lua \
+   cargo run --release -- --headless-with-ui --vault ../requiem --mod <uid from mod_info.lua> \
+       --map /maps/requiem_proto/requiem_proto_scenario.lua \
        --player 1 --armies 1 --victory sandbox --seed 1 --ticks 6000 --log run.log
    grep -n ERROR run.log
    ```
@@ -320,10 +320,10 @@ To run it with a released engine instead, start the program with the same option
 ## Releasing
 
 1. Raise `version` in `mod_info.lua` (whole numbers only) **and give it a new `uid`**, there and in `dev/play.bat`. The FAF client treats each version as a separate mod. Keep the name and folder the same.
-2. If a map changed, raise its folder's version too (`gatefall_act1.v0002`). Maps and mod are uploaded separately, so upload maps first.
+2. If a map changed, raise its folder's version too (`requiem_act1.v0002`). Maps and mod are uploaded separately, so upload maps first.
 3. If the saved run's format changed, raise its format number and either convert old saves or refuse them clearly.
 4. Update both documents.
-5. Leave `maps/gatefall_proto` out. It's for development only.
+5. Leave `maps/requiem_proto` out. It's for development only.
 6. Upload to the FAF vault. RTS Core Engine's lobby also downloads missing maps and mods from there.
 
 ## The two engines
@@ -380,6 +380,7 @@ Add a line whenever a rule changes, so nobody reopens it by accident.
 | 2026-12-28 | A workshop replaces the repair bay, and the merchant doesn't sell healing | Proposed: healing has no use at full health |
 | 2026-12-28 | Dying in co-op costs that sector's rewards, not health | Proposed, for the same reason |
 | 2026-12-28 | Three fragments for RAS, from elite bonus goals only | Proposed, not confirmed |
+| 2026-12-28 | The mod is called Requiem | Owner's decision |
 | 2026-12-28 | One act is one game session | Mods don't load in the main menu, and leaving a game ends the co-op connection |
 
 Still open: the questions under "Still undecided" in the [README](README.md#still-undecided).

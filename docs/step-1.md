@@ -2,7 +2,7 @@
 
 **The question it answers:** is one short sector fun by itself?
 
-One map (`maps/gatefall_proto`), UEF only, one player. Four fights and a boss, one after another, with no choice of route. It's done when somebody who hasn't seen it finishes a run and wants another go.
+One map (`maps/requiem_proto`), UEF only, one player. Four fights and a boss, one after another, with no choice of route. It's done when somebody who hasn't seen it finishes a run and wants another go.
 
 ## Ready
 

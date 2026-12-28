@@ -1,7 +1,7 @@
 -- The commander's rules: what a player's items put on it at a gate, and what it may build.
--- What each upgrade is allowed to do is data: /mods/gatefall/data/upgrades.lua.
+-- What each upgrade is allowed to do is data: /mods/requiem/data/upgrades.lua.
 
-local Upgrades = import('/mods/gatefall/data/upgrades.lua').Upgrades
+local Upgrades = import('/mods/requiem/data/upgrades.lua').Upgrades
 
 local Ras = 'ResourceAllocation'
 local FragmentsForRas = 3
@@ -38,7 +38,7 @@ end
 ---@return boolean given false if it can't be a starting upgrade, or the player has it
 function GiveItem(army, unitId, upgrade)
     if RuleOf(unitId, upgrade) ~= 'start' then
-        WARN('Gatefall: ' .. upgrade .. " can't be a starting upgrade of " .. unitId)
+        WARN('Requiem: ' .. upgrade .. " can't be a starting upgrade of " .. unitId)
         return false
     end
     local items = PlayerOf(army).Items
@@ -55,7 +55,7 @@ end
 ---@return boolean given
 function GiveBlueprint(army, unitId, upgrade)
     if RuleOf(unitId, upgrade) ~= 'never' then
-        WARN('Gatefall: there is no blueprint for ' .. upgrade .. ' of ' .. unitId)
+        WARN('Requiem: there is no blueprint for ' .. upgrade .. ' of ' .. unitId)
         return false
     end
     PlayerOf(army).Blueprints[upgrade] = true
