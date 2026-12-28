@@ -1,0 +1,48 @@
+name: Release
+
+# Publishes the newest version in CHANGELOG.md, once it's on main and there is no release of it yet.
+# dev/release.bat gets a version ready. MAINTAINING.md, "Releasing", explains the rest.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # with the tags, which say what's released
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Is there a new version?
+        id: next
+        run: echo "version=$(python dev/release.py next)" >> "$GITHUB_OUTPUT"
+
+      - name: Test
+        if: steps.next.outputs.version != ''
+        run: |
+          pip install lupa
+          python tests/run.py
+
+      - name: Pack
+        if: steps.next.outputs.version != ''
+        run: python dev/release.py build
+
+      - name: Publish
+        if: steps.next.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.next.outputs.version }}
+        run: |
+          # Everything before v1.0.0 is a test version.
+          case "$VERSION" in v0.*) kind=--prerelease ;; *) kind=--latest ;; esac
+          gh release create "$VERSION" "release/Requiem-$VERSION.zip" \
+            --target "$GITHUB_SHA" --title "Requiem $VERSION" --notes-file release/notes.md "$kind"

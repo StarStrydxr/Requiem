@@ -1,7 +1,7 @@
 name = "Requiem"
-uid = "f8dee63a-de0b-4c7b-b594-3b92c5b38b64"
-version = 1
-description = "A roguelike. Your commander gates from sector to sector, keeping its rewards but not its base or upgrades. Prototype: pick the map Requiem prototype."
+uid = "e0c5772c-32b3-4bd3-adf8-fda99e99412a"
+version = 2
+description = "A roguelike for one to eight players. Your commander gates from sector to sector along a route you choose, and keeps its rewards but not its base or upgrades. Start on the map Requiem act 1: The Verge."
 author = "StarStrydxr"
 copyright = ""
 url = "https://github.com/StarStrydxr/Requiem"
