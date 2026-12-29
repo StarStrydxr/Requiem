@@ -4,7 +4,7 @@
 --   replace   { part, by which }: one of the base's own parts becomes another
 --   add       { part, how many }, on top of the base
 --   better    what a workshop makes of it: another text, and its own `replace` and `add`
---   price     what the merchant asks, in RQ
+--   price     what the merchant asks, in Coalition Coins
 --
 -- The parts are in data/bases.lua.
 
@@ -34,11 +34,12 @@ Modules = {
         better = { text = 'Your land factory arrives as a T3 factory.', replace = { { 'landFactory', 't3LandFactory' } } },
     },
     {
-        id = 'hydro',
-        price = 90,
-        name = 'Hydrocarbon plant',
-        text = 'Your base has a hydrocarbon plant: 100 energy a second.',
-        add = { { 'hydro', 1 } },
+        id = 'second_factory',
+        price = 110,
+        name = 'Second line',
+        text = 'Your base has a second T1 land factory and another engineer.',
+        add = { { 'landFactory', 1 }, { 'engineer', 1 } },
+        better = { text = 'Your base has two more T1 land factories and three more engineers.', add = { { 'landFactory', 2 }, { 'engineer', 3 } } },
     },
     {
         id = 'shield',

@@ -1,5 +1,6 @@
 -- What a player chooses from after winning: one of three technologies, relics or base modules.
 
+local Burdens = import('/mods/requiem/modules/sim/Burdens.lua')
 local Goods = import('/mods/requiem/modules/sim/Goods.lua')
 local Log = import('/mods/requiem/modules/sim/Log.lua')
 
@@ -14,7 +15,7 @@ local ChoicesPerOffer = 3
 function Screen(army, kinds, note, first)
     for i = first or 1, table.getn(kinds) do
         local kind = kinds[i]
-        local ids = Goods.Roll(army, kind, ChoicesPerOffer)
+        local ids = Goods.Roll(army, kind, ChoicesPerOffer - Burdens.Of('fewerChoices', 0))
         if table.getn(ids) > 0 then
             Log.Info('army ' .. army .. ' is offered ' .. table.concat(ids, ', '))
             local choices = {}

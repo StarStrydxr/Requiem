@@ -2,7 +2,8 @@
 #
 #   requiem.ps1 install                         copies the mod and its maps to where the game looks for them,
 #                                               with debugging on
-#   requiem.ps1 play [act] [faction] [options]  does that, then starts an act on your own engine
+#   requiem.ps1 play [act] [faction] [mode] [options]
+#                                               does that, then starts an act on your own engine
 #   requiem.ps1 release <version>               gets the repository ready for a release: the version in the
 #                                               changelog, and the mod's own version and uid
 #
@@ -14,6 +15,8 @@ $repo = Split-Path $PSScriptRoot -Parent
 $engineFile = Join-Path $PSScriptRoot 'engine-path.txt'
 $log = Join-Path $repo 'game.log'
 $factions = 'uef', 'aeon', 'cybran', 'seraphim'
+# In the order the lobby has them.
+$modes = 'roguelike', 'expedition', 'campaign'
 
 # The folder with the player's mods and maps: the FAF client's, if it's set to another one.
 function Get-Vault {
@@ -67,9 +70,14 @@ function Install-Requiem {
         }
     }
     # Players get debugging off. Whoever installs from the repository is working on it.
-    $options = Join-Path $vault 'mods/requiem/lua/AI/LobbyOptions/lobbyoptions.lua'
-    [IO.File]::WriteAllText($options, [IO.File]::ReadAllText($options).Replace('default = 1, -- debugging', 'default = 2, -- debugging'))
+    Set-Default 'default = 1, -- debugging' 'default = 2, -- debugging'
     Write-Host 'Debugging is on in this copy. Released copies have it off.'
+}
+
+# Changes what an option of the installed copy is unless the lobby says otherwise.
+function Set-Default($line, $new) {
+    $file = Join-Path (Get-Vault) 'mods/requiem/lua/AI/LobbyOptions/lobbyoptions.lua'
+    [IO.File]::WriteAllText($file, [IO.File]::ReadAllText($file).Replace($line, $new))
 }
 
 # The engine to play on: the one named before, or one that's already on this computer.
@@ -93,13 +101,18 @@ function Get-Engine {
 
 function Start-Act($options) {
     $act = '1'
-    if ($options.Count -gt 0 -and $options[0] -match '^[1-3]$') {
+    if ($options.Count -gt 0 -and $options[0] -match '^[1-5]$') {
         $act = $options[0]
         $options = @($options | Select-Object -Skip 1)
     }
     $faction = 'uef'
     if ($options.Count -gt 0 -and $factions -contains $options[0]) {
         $faction = $options[0]
+        $options = @($options | Select-Object -Skip 1)
+    }
+    if ($options.Count -gt 0 -and $modes -contains $options[0]) {
+        # The engine has no option for it, so the lobby's setting changes in the installed copy.
+        Set-Default 'default = 1, -- mode' "default = $([array]::IndexOf($modes, $options[0].ToLower()) + 1), -- mode"
         $options = @($options | Select-Object -Skip 1)
     }
     $uid = [regex]::Match([IO.File]::ReadAllText((Join-Path $repo 'mods/requiem/mod_info.lua')), 'uid = "([^"]+)"').Groups[1].Value

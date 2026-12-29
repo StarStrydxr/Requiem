@@ -1,4 +1,4 @@
--- Requisition (RQ), the run's money. Each player has their own.
+-- Coalition Coins (CC), the run's money. Each player has their own.
 
 local Relics = import('/mods/requiem/modules/sim/Relics.lua')
 
@@ -30,7 +30,7 @@ function Pay(army, amount)
     return true
 end
 
---- Hands RQ to another player. It isn't earned again.
+--- Hands coins to another player. They aren't earned again.
 ---@return boolean given
 function Give(army, other, amount)
     if not Balance[other] or army == other or not Pay(army, amount) then

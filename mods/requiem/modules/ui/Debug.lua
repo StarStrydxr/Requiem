@@ -22,14 +22,16 @@ Commands = {
     { 'Lose the run', 'lose' },
     { 'Go to the next fight', 'gate' },
     { 'Restart this fight', 'again' },
+    { 'The Reclaimed on/off', 'reclaimed' },
     { 'Skip 30 seconds', 'skip' },
     { 'Everyone sends a wave', 'wave' },
     { 'Kill every enemy', 'kill' },
     { 'Fill mass and energy', 'resources' },
     { 'Commander safe on/off', 'safe' },
     { 'Commander to 20%', 'hurt' },
-    { '200 RQ', 'rq' },
+    { '200 Coalition Coins', 'coins' },
     { 'A RAS fragment', 'fragment' },
+    { 'Service and a burden', 'service' },
     { 'Write state to the log', 'dump' },
 }
 

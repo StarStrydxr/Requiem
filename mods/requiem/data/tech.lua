@@ -4,13 +4,14 @@
 --   units     what it unlocks, for every faction at once
 --   needs     offered only to a player who has one of these technologies or relics
 --   act       offered from this act on, if not from the first
---   price     what the merchant asks, in RQ
+--   price     what the merchant asks, in Coalition Coins
 
 function Start()
     return categories.TECH1 * categories.LAND * categories.FACTORY
         + categories.TECH1 * categories.ENGINEER * categories.LAND * categories.MOBILE
         + categories.TECH1 * categories.MASSEXTRACTION
-        + categories.TECH1 * categories.STRUCTURE * categories.ENERGYPRODUCTION - categories.HYDROCARBON
+        + categories.TECH1 * categories.STRUCTURE * categories.ENERGYPRODUCTION -- hydrocarbon plants too
+        + categories.TECH1 * categories.STRUCTURE * categories.RADAR
         + categories.TECH1 * categories.STRUCTURE * categories.DIRECTFIRE
         + categories.TECH1 * categories.STRUCTURE * categories.WALL
         + categories.TECH1 * categories.STRUCTURE * categories.ENERGYSTORAGE
@@ -54,10 +55,10 @@ Technologies = {
         id = 'logistics',
         price = 60,
         name = 'Logistics',
-        text = 'Mass storage, hydrocarbon plants and radar.',
+        text = 'Mass storage, which makes extractors beside it better, and T2 radar.',
         units = function()
-            return categories.TECH1 * categories.STRUCTURE
-                * (categories.MASSSTORAGE + categories.HYDROCARBON + categories.RADAR)
+            return categories.TECH1 * categories.STRUCTURE * categories.MASSSTORAGE
+                + categories.TECH2 * categories.STRUCTURE * categories.RADAR
         end,
     },
     {

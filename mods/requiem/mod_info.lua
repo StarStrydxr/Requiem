@@ -1,6 +1,6 @@
 name = "Requiem"
-uid = "e0c5772c-32b3-4bd3-adf8-fda99e99412a"
-version = 2
+uid = "73019692-56ad-4689-a003-2fa85eb0a869"
+version = 3
 description = "A roguelike for one to eight players. Your commander gates from sector to sector along a route you choose, and keeps its rewards but not its base or upgrades. Start on the map Requiem act 1: The Verge."
 author = "StarStrydxr"
 copyright = ""

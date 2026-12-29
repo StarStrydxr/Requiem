@@ -1,19 +1,20 @@
 -- The panel at the top: where the player is in the run, and what they have to do.
 
 local LayoutHelpers = import('/lua/maui/layouthelpers.lua')
-local Kinds = import('/mods/requiem/data/route.lua').Kinds
-local Stops = import('/mods/requiem/data/route.lua').Stops
+local Data = import('/mods/requiem/data/route.lua')
 local Style = import('/mods/requiem/modules/ui/Style.lua')
 local UIUtil = import('/lua/ui/uiutil.lua')
 local Layouter = LayoutHelpers.ReusedLayoutFor
 
 -- Below the game's own tabs.
 local Top = 82
-local Width = 440
+local Width = 470
+
+local Names = { roguelike = 'Roguelike', expedition = 'Expedition', campaign = 'Campaign' }
 
 local Panel
 
--- Where the fight's goal is, if it's somewhere.
+-- Where a click on the panel goes: the fight's goal, or else the enemy's base.
 local Place
 
 local function OnClick(self, event)
@@ -26,9 +27,15 @@ local function OnClick(self, event)
 end
 
 local function CreatePanel(parent)
+    local theme = Style.Theme()
     local panel = Style.Panel(parent)
-    Layouter(panel):AtTopCenterIn(parent, Top):Width(Width):Height(92):Over(parent, 10):End()
+    Layouter(panel):AtTopCenterIn(parent, Top):Width(Width):Height(94):Over(parent, 10):End()
     panel.HandleEvent = OnClick
+
+    local back = Style.Block(panel, theme.dark, 1)
+    back:SetAlpha(0.75)
+    Layouter(back):Fill(panel):End()
+    Layouter(Style.Emblem(panel, 34)):AtLeftTopIn(panel, 2, -4):End()
 
     local above
     local function Line(size, font)
@@ -43,12 +50,18 @@ local function CreatePanel(parent)
         return line
     end
     panel.Name = Line(17, UIUtil.titleFont)
+    local rule = Style.Block(panel, theme.line, 3)
+    Layouter(rule):AnchorToBottom(panel.Name, 1):AtLeftIn(panel, 44):AtRightIn(panel, 44):Height(1):End()
     panel.Text = Line(12, UIUtil.bodyFont)
     panel.Goal = Line(16, UIUtil.bodyFont)
     panel.Bonus = Line(12, UIUtil.bodyFont)
     panel.Rest = Line(12, UIUtil.bodyFont)
+    panel.Name:SetColor(theme.accent)
     panel.Text:SetColor(Style.Grey)
-    panel.Rest:SetColor(Style.Grey)
+    panel.Rest:SetColor(Style.White)
+    Layouter(Style.Icon(panel, 'coins', theme.accent, 18)):AtLeftBottomIn(panel, 4, -2):End()
+    panel.Coins = UIUtil.CreateText(panel, '', 13, UIUtil.bodyFont, true)
+    Layouter(panel.Coins):AtLeftBottomIn(panel, 26, 0):Over(panel, 5):DisableHitTest():Color(theme.accent):End()
     return panel
 end
 
@@ -69,17 +82,48 @@ local function Waiting(run)
     return count > 1 and 'Waiting for the others' or 'Moving on'
 end
 
+--- Which way somebody has to go, in words.
+---@param from Vector
+---@param to Vector
+function Direction(from, to)
+    local names = { 'east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east' }
+    local angle = math.atan2(to[3] - from[3], to[1] - from[1])
+    return names[math.mod(math.floor(angle / (math.pi / 4) + 0.5) + 8, 8) + 1]
+end
+
+--- Where the player is in the run. An act is a chapter in the campaign, which has a name.
+local function Where(run)
+    local stops = table.getn(Data.StopsOf(run.Route.Length, run.Route.Campaign and run.Act))
+    local act = run.Mode == 'campaign' and 'Chapter ' or 'Act '
+    return act .. run.Act .. ' of ' .. run.Acts .. ', stop ' .. run.Route.Stop .. ' of ' .. stops
+end
+
 local Phases = {}
+
+function Phases.starting(run)
+    Set('', 'Opening the gate', Style.Yellow)
+end
+
+function Phases.muster(run, player)
+    Set(Names[run.Mode] .. (table.getn(run.Burdens) > 0 and '. Burdens: ' .. table.concat(run.Burdens, ', ') or ''),
+        player and not player.Screen and Waiting(run) or 'Get ready', Style.Green)
+end
+
+function Phases.debrief(run)
+    Set(Names[run.Mode], 'Your decision', Style.Yellow)
+end
 
 function Phases.sector(run, player)
     local fight = run.Fight
     local colour = fight.BonusState == 'done' and Style.Green or fight.BonusState == 'failed' and Style.Red or Style.Grey
     local text = player and player.Fallen and 'Your commander fell. Your team can still win this.' or fight.Text
-    Set(text .. (Place and '  (Click to see where.)' or ''), fight.Goal, Style.Yellow, fight.Bonus, colour)
+    Set(text, fight.Goal, Style.Yellow, fight.Bonus, colour)
 end
 
 function Phases.stop(run, player)
-    Set(player and player.Fallen and 'A new commander arrives at the next gate.' or 'Your commander is safe.', player and not player.Screen and Waiting(run) or Kinds[run.Kind].name, Style.Green)
+    local says = Style.Theme().says
+    Set(player and player.Fallen and 'A new commander arrives at the next gate.' or says.stop .. '. Your commander is safe.',
+        player and not player.Screen and Waiting(run) or Data.Kinds[run.Kind].name, Style.Green)
 end
 
 function Phases.route(run, player)
@@ -87,15 +131,15 @@ function Phases.route(run, player)
 end
 
 function Phases.gate(run)
-    Set('Your upgrades and your base stay behind.', 'Gating out in ' .. run.Seconds, Style.Green)
+    Set('Your upgrades and your base stay behind.', Style.Theme().says.gate .. ' ' .. run.Seconds, Style.Green)
 end
 
 function Phases.waiting(run)
     Set('', 'Waiting for the saved run', Style.Yellow)
 end
 
-function Phases.won(run)
-    Set(run.Result, run.LastAct and 'You won' or 'Act complete', Style.Green)
+function Phases.won(run, player)
+    Set(run.Result, run.Act == run.Acts and 'You won' or 'Act complete', Style.Green, player and player.News, Style.Yellow)
 end
 
 function Phases.lost(run)
@@ -109,7 +153,7 @@ end
 --- The text on screen, for tests/engine.
 ---@return string
 function Text()
-    return Panel and Panel.Name:GetText() .. ' | ' .. Panel.Goal:GetText() .. ' | ' .. Panel.Rest:GetText() or ''
+    return Panel and Panel.Name:GetText() .. ' | ' .. Panel.Goal:GetText() .. ' | ' .. Panel.Rest:GetText() .. ' | ' .. Panel.Coins:GetText() or ''
 end
 
 function Show(parent, run, player)
@@ -120,23 +164,27 @@ function Show(parent, run, player)
     if not show then
         return
     end
-    Place = run.Phase == 'sector' and run.Fight.Place or nil
-    local where = 'Act ' .. run.Act .. ', stop ' .. run.Route.Stop .. ' of ' .. table.getn(Stops)
-    Panel.Name:SetText(where .. (run.Phase == 'sector' and ': ' .. run.Fight.Name or ''))
+    local arrival = run.Phase == 'sector' and player and player.Arrival
+    Place = run.Phase == 'sector' and (run.Fight.Place or arrival and arrival.Enemy) or nil
+    Panel.Name:SetText(Where(run) .. (run.Phase == 'sector' and ': ' .. run.Fight.Name or ''))
     show(run, player)
 
     local rest = {}
     if run.Phase == 'sector' then
+        if arrival then
+            table.insert(rest, 'Enemy base: ' .. Direction(arrival.At, arrival.Enemy))
+        end
         table.insert(rest, run.Fight.Fighting > 0 and 'Next wave in ' .. run.Fight.NextWave or 'No more waves')
         if run.Fight.Opponents > 1 then
             table.insert(rest, run.Fight.Fighting .. ' of ' .. run.Fight.Opponents .. ' opponents left')
         end
     end
-    if player then
-        table.insert(rest, player.Rq .. ' RQ')
-        if player.Fragments > 0 then
-            table.insert(rest, 'RAS fragments: ' .. player.Fragments .. ' of 3')
-        end
+    if player and player.Fragments > 0 then
+        table.insert(rest, 'RAS fragments: ' .. player.Fragments .. ' of ' .. run.FragmentsForRas)
     end
-    Panel.Rest:SetText(table.concat(rest, '   '))
+    if table.getn(run.Burdens) > 0 and run.Phase ~= 'muster' then
+        table.insert(rest, 'Burdens: ' .. table.getn(run.Burdens))
+    end
+    Panel.Rest:SetText(table.concat(rest, '    '))
+    Panel.Coins:SetText(player and player.Coins .. ' CC' or '')
 end

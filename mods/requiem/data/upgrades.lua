@@ -8,6 +8,11 @@
 -- until someone decides about them: tests/run.py names them.
 
 Upgrades = {
+    -- The Reclaimed. Only bosses have it so far
+    rcl0001 = {
+        Overbore = 'start', -- the gun
+    },
+
     -- UEF
     uel0001 = {
         Shield = 'never',

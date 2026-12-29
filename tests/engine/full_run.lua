@@ -2,6 +2,8 @@
 -- commands, picks something on every screen, votes, and gates on. All players do the same.
 -- tests/engine.py starts it, for every act and faction and for eight players, and reads the log.
 --
+-- Acts 4 and 5 are as long as an act can be, in a run of five.
+--
 -- Debugging is on, so the mod itself checks each commander and base after every gate (Debug.lua).
 
 local Commander = import('/mods/requiem/modules/sim/Commander.lua')
@@ -17,8 +19,16 @@ local Sector = import('/mods/requiem/modules/sim/Sector.lua')
 local Tech = import('/mods/requiem/modules/sim/Tech.lua')
 local Wallet = import('/mods/requiem/modules/sim/Wallet.lua')
 
--- Which place to vote for at stops 2, 3 and 4. Between them the factions see every kind of place.
+-- Which place to vote for at each stop, or the first that can be reached. Between them the factions see
+-- every kind of place.
 local Paths = { { 1, 1, 1 }, { 2, 2, 2 }, { 3, 3, 2 }, { 2, 3, 2 } }
+
+if Run.State().Act > 3 then
+    -- What the lobby would have said. The run hasn't begun yet, so it can start over.
+    ScenarioInfo.Options.RequiemLength = '9'
+    ScenarioInfo.Options.RequiemActs = '5'
+    Run.Start(ScenarioInfo.requiem)
+end
 
 local Players = Run.Players()
 local Army = Players[1]
@@ -71,28 +81,33 @@ local function Answer(army, screen, answers)
     local count = table.getn(screen.Choices)
     Check('a pick for an old screen is refused', not Screens.Pick(army, screen.Number - 1, 1))
     Check('a pick that is not there is refused', not Screens.Pick(army, screen.Number, count + 1))
-    local choice = count
-    if screen.Map then
-        choice = Paths[ArmyBrains[Army]:GetFactionIndex()][Route.Where()] or 1
-    elseif answers < 6 then
-        for i = count, 1, -1 do
-            if not screen.Choices[i].Off then
-                choice = i
-            end
+    local free = count
+    for i = count, 1, -1 do
+        if not screen.Choices[i].Off then
+            free = i
         end
+    end
+    local choice = answers < 6 and free or count
+    if screen.Map then
+        local planned = Paths[ArmyBrains[Army]:GetFactionIndex()][Route.Where()]
+        -- The first time there's a look at the supplies, which is the last button.
+        choice = answers == 1 and count or planned and not screen.Choices[planned].Off and planned or free
     end
     Check('a pick is taken: ' .. screen.Title .. ', ' .. screen.Choices[choice].Name, Screens.Pick(army, screen.Number, choice))
 end
 
 --- A run goes through a player's profile and back.
 local function CheckSaving()
-    local saved = Save.Pack(Run.State().Act, Players, false)
-    local tech, rq, stop = table.concat(Tech.OwnedBy(Army), ' '), Wallet.Of(Army), Route.Where()
+    local saved = Save.Pack(Run.State(), Players, false)
+    local acts, length = Route.Shape()
+    local tech, coins, stop = table.concat(Tech.OwnedBy(Army), ' '), Wallet.Of(Army), Route.Where()
     Screens.CloseAll()
     Run.State().Phase = 'waiting'
     Run.Continue(Army, saved)
-    Check('a saved run goes on where it was', Phase() == 'route' and Route.Where() == stop and Wallet.Of(Army) == rq
+    Check('a saved run goes on where it was', Phase() == 'route' and Route.Where() == stop and Wallet.Of(Army) == coins
         and table.concat(Tech.OwnedBy(Army), ' ') == tech and Relics.Has(Army, 'gun'))
+    local actsAfter, lengthAfter = Route.Shape()
+    Check('and it is as long as it was', acts == actsAfter and length == lengthAfter)
 end
 
 ForkThread(function()

@@ -3,8 +3,11 @@ REQUIEM, A TEST VERSION
 
 A roguelike mod for Supreme Commander: Forged Alliance, for one to eight
 players. Your commander gates into a sector, fights for its goal, takes a
-reward, and gates on along a route you choose. Three acts, and a boss at the end
-of each. If your commander dies, the run is over.
+reward, and gates on along a route you choose. Three acts, or up to five, and a
+boss at the end of each. If your commander dies, the run is over.
+
+On your own there are two more modes: a campaign with a story, and expeditions,
+where you take things along and bring others home.
 
 It works, but hardly anyone has played it. Every number in it is a guess, so
 your opinion counts.
@@ -42,18 +45,23 @@ PLAY
 1. Start rts-core-engine.exe.
 2. Open Mods Manager and turn on Requiem.
 3. Choose Skirmish. Pick the map "Requiem act 1: The Verge" and your faction,
-   leave the slots nobody plays empty, and launch. Difficulty is in the options.
+   leave the slots nobody plays empty, and launch. The options have the mode,
+   the difficulty, who you fight, and how long the run is.
 
 How it goes:
 
-- The panel at the top says what to do. Click it to see where.
+- First you choose who goes. Each commander brings a relic and a technology, and
+  playing a faction opens more of them.
+- The panel at the top says what to do, and which way the enemy's base is. Click
+  it to go there. The base has a marker on the map too.
 - Your base is ready, so build at once. The first wave leaves after 40 seconds,
   and they keep coming and get bigger.
 - Destroy an opponent's factories and it stops sending waves.
 - Overcharge support commanders. It does most of the work. Your base has the
   energy storage that needs, so keep it alive.
 - After each fight you choose a reward, which you keep for the whole run. Then
-  you choose where to go next.
+  you choose where to go next. "Buy supplies" there is where you spend your
+  Coalition Coins (CC), and merchants have more.
 - When you gate out, your army, your base and any upgrades you built stay behind.
   Your commander arrives at full health with a new base.
 - The build menu only shows what you've unlocked. That's meant to be so.
@@ -66,6 +74,20 @@ of the act you're in (or the next one, after a boss), set "Requiem: run" to
 "Continue" in the options, and launch with the same faction.
 
 
+Each mode has a saved run of its own, so choose the same mode too.
+
+
+THE OTHER TWO MODES
+-------------------
+Choose "Requiem: mode" in the lobby's options. Both are for one player.
+
+- Campaign: five chapters, one on each act's map, starting with act 1. If your
+  commander dies, you can try the fight again.
+- Expedition: before you go, take a few things from your vault. After every act
+  you go home with some of what you have, or go on for more. If you're lost, so
+  is what you took.
+
+
 WITH FRIENDS
 ------------
 Up to eight, and there's one opponent for each of you. Everyone needs Requiem
@@ -73,8 +95,8 @@ from this same zip. One of you opens Multiplayer LAN > Create and sends the
 others the join code. They paste it into the address box, with port 1.
 
 If your commander dies but a friend's lives, you come back at the next gate. It
-costs you that sector's rewards, on Normal half your RQ as well, and on Hard your
-newest relic too.
+costs you that sector's rewards, on Normal half your coins as well, and on Hard
+your newest relic too.
 
 The run is saved by whoever is in the first slot. To continue it, everyone takes
 the same slot and faction as before.
@@ -100,7 +122,14 @@ You can also report it here: https://github.com/StarStrydxr/Requiem/issues
 
 REMOVE IT
 ---------
-Delete mods\requiem and the three maps\requiem_act folders from the folder above.
+Delete mods\requiem and every maps\requiem_ folder from the folder above.
+
+
+THANKS
+------
+The land of the maps was made with FAF's Neroxis Map Generator, copyright 2020
+Peter Ziegler, under the MIT licence:
+https://github.com/FAForever/Neroxis-Map-Generator
 
 
 Not affiliated with or endorsed by Square Enix, Gas Powered Games or FAForever.

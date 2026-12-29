@@ -3,15 +3,22 @@
 
 local EnhancementCommon = import('/lua/enhancementcommon.lua')
 
+local Camera = import('/mods/requiem/modules/ui/Camera.lua')
 local Debug = import('/mods/requiem/modules/ui/Debug.lua')
 local Hud = import('/mods/requiem/modules/ui/Hud.lua')
 local Saves = import('/mods/requiem/modules/ui/Saves.lua')
 local Screens = import('/mods/requiem/modules/ui/Screens.lua')
+local Story = import('/mods/requiem/modules/ui/Story.lua')
 
 local Parent
 
--- How many sectors the player had entered when the camera last went to one.
+-- How many sectors the player had entered when the camera last went to one, and whether it has seen
+-- where the open gate leads.
 local Arrivals = 0
+local SeenNext = false
+
+-- Whether the camera has been to where the first fight will be.
+local SeenMuster = false
 
 local SeedSent = false
 
@@ -25,15 +32,6 @@ local function SeedFromClock()
     return seed + 1
 end
 
-local function ShowCommander()
-    -- A new commander is only known here a moment after the sim has made it.
-    WaitSeconds(0.3)
-    local avatars = GetArmyAvatars()
-    if avatars then
-        UIZoomTo(avatars, 1)
-    end
-end
-
 local function ShowRun(run)
     local army = GetFocusArmy()
     local player = run.Players[army]
@@ -41,10 +39,15 @@ local function ShowRun(run)
     if player and not SeedSent then
         SeedSent = true
         SimCallback({ Func = 'RequiemSeed', Args = { Seed = SeedFromClock() } })
+        Saves.SendRecord()
+    end
+    if player and player.Record then
+        Saves.KeepRecord(player.Record)
     end
 
     Hud.Show(Parent, run, player)
     Screens.Show(Parent, run, player)
+    Story.Show(Parent, run.Says)
     if run.Debug then
         Debug.Show(Parent, run.Debug)
     end
@@ -54,8 +57,16 @@ local function ShowRun(run)
         -- shows their own upgrades. The sim refuses the others too (ACUUnit.lua).
         EnhancementCommon.RestrictList(player.Locked)
 
-        if run.Arrivals > Arrivals then
-            ForkThread(ShowCommander)
+        if run.Next and not SeenNext then
+            Camera.ShowArea(run.Next)
+        end
+        SeenNext = run.Next ~= nil
+        if run.Phase == 'muster' and run.Area and not SeenMuster then
+            SeenMuster = true
+            Camera.ShowGround(run.Area)
+        end
+        if run.Arrivals > Arrivals and player.Arrival then
+            Camera.ShowArrival(player.Arrival, run.Area)
         end
     end
     Arrivals = run.Arrivals

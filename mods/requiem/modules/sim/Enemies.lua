@@ -5,6 +5,7 @@
 local Data = import('/mods/requiem/data/opponents.lua')
 local Log = import('/mods/requiem/modules/sim/Log.lua')
 local Random = import('/mods/requiem/modules/sim/Random.lua')
+local Factions = import('/mods/requiem/data/enemies.lua').Factions
 local Units = import('/mods/requiem/data/enemies.lua').Units
 
 -- Every Requiem map adds these armies with `ExtraArmies` in its scenario file: REQUIEM_1 and so on.
@@ -17,10 +18,44 @@ local MostInWave = 24
 -- How often units go for a commander, and not for something in the base.
 local AimAtCommander = 0.6
 
--- Each opponent of the map: Army, Brain, and what's set for every sector: Active, Faction, Style, At
+-- Each opponent of the map: Army, Brain, and what's set for every sector: Active, Faction (a column
+-- of data/enemies.lua), Style, At
 -- (its base), Facing (which way the players are), Factories, Alive ({ Unit, Holds }), Wave (how many
 -- it has sent).
 local Opponents = {}
+
+-- The only faction to fight, or nil for any.
+local OnlyFaction
+
+--- Makes every opponent one faction from the next sector on, or any again.
+---@param faction? number
+function FightOnly(faction)
+    OnlyFaction = faction
+end
+
+--- The same, for the name of a faction in data/enemies.lua. Any other name makes it any faction.
+---@param name? string
+---@return boolean found
+function FightOnlyNamed(name)
+    FightOnly(nil)
+    for number, faction in ipairs(Factions) do
+        if faction == name then
+            FightOnly(number)
+        end
+    end
+    return OnlyFaction ~= nil
+end
+
+---@return number?
+function FightsOnly()
+    return OnlyFaction
+end
+
+--- What the log calls an opponent.
+---@return string
+function NameOf(opponent)
+    return Factions[opponent.Faction] .. ', ' .. opponent.Style.name
+end
 
 --- Finds the opponents' armies and makes them everyone's enemies.
 ---@return number found
@@ -101,8 +136,12 @@ end
 function Settle(number, at, towards, base)
     local opponent = Opponents[number]
     opponent.Active = true
-    opponent.Faction = Random.Whole(4)
-    opponent.Style = Data.Styles[Random.Whole(table.getn(Data.Styles))]
+    opponent.Faction = Random.Whole(table.getn(Factions))
+    if OnlyFaction then
+        opponent.Faction = OnlyFaction
+    end
+    local styles = Data.OwnStyles[Factions[opponent.Faction]] or Data.Styles
+    opponent.Style = styles[Random.Whole(table.getn(styles))]
     opponent.At = at
     opponent.Wave = 0
     opponent.Factories = {}
@@ -123,7 +162,7 @@ function Settle(number, at, towards, base)
             Place(opponent, part[1], spot, true)
         end
     end
-    Log.Info('opponent ' .. number .. ' is faction ' .. opponent.Faction .. ', ' .. opponent.Style.name)
+    Log.Info('opponent ' .. number .. ' is ' .. NameOf(opponent))
 end
 
 --- How many of its factories stand.
@@ -216,7 +255,8 @@ function SendWave(opponent, act, strength, flanks)
     end
     local waves = Data.Waves[act]
     local mass = (waves.mass + waves.more * (opponent.Wave - 1)) * strength
-    local kinds = WaveOf(opponent.Style.sends[act], mass, function(kind)
+    -- Acts after the last one a style has something for send the same, and more of it.
+    local kinds = WaveOf(opponent.Style.sends[math.min(act, table.getn(opponent.Style.sends))], mass, function(kind)
         return __blueprints[Units[kind][opponent.Faction]].Economy.BuildCostMass
     end)
     -- Every third wave comes from the side.

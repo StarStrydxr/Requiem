@@ -2,12 +2,12 @@
 -- logged. It builds extractors, power, factories and tanks without end, keeps them home or attacks as
 -- the goal asks, and overcharges what's worth it. People play better than this.
 --
---   rts-core-engine --mod <uid> --map /maps/requiem_act1.v0001/requiem_act1_scenario.lua --armies 1
+--   rts-core-engine --mod <uid> --map /maps/requiem_act1.v0002/requiem_act1_scenario.lua --armies 1
 --       --player 1 --no-ai --victory sandbox --headless --ticks 90000 --log balance.log --script dev/balance.lua
 --
 -- Then look for "Requiem balance" in the log. With --armies 4 there are four of these players, and
 -- another --seed is another run. As a guide: it should win half of the ordinary fights or more, and few
--- elites and bosses. In acts 2 and 3 it gets the technologies and relics a player would have by then.
+-- elites and bosses. From act 2 on it gets the technologies and relics a player would have by then.
 
 local Commander = import('/mods/requiem/modules/sim/Commander.lua')
 local Data = import('/mods/requiem/data/sectors.lua')
@@ -20,7 +20,6 @@ local Run = import('/mods/requiem/modules/sim/Run.lua')
 local Screens = import('/mods/requiem/modules/sim/Screens.lua')
 local Sector = import('/mods/requiem/modules/sim/Sector.lua')
 local Tech = import('/mods/requiem/modules/sim/Tech.lua')
-local ScenarioUtils = import('/lua/sim/scenarioutilities.lua')
 
 -- In FAF's faction order.
 local Tanks = {
@@ -61,12 +60,11 @@ end
 
 local function FreeDeposit(brain, id, at)
     local nearest, best
-    for _, marker in pairs(ScenarioUtils.GetMarkers()) do
-        if marker.type == 'Mass' and brain:CanBuildStructureAt(id, marker.position) then
-            local distance = Distance(at, marker.position)
-            if distance < 130 and (not best or distance < best) then
-                nearest, best = marker.position, distance
-            end
+    for _, deposit in ipairs(GetDepositsAroundPoint(at[1], at[3], 130, 1)) do
+        local x, z = (deposit.X1 + deposit.X2) / 2, (deposit.Z1 + deposit.Z2) / 2
+        local place = { x, GetTerrainHeight(x, z), z }
+        if (not best or deposit.Dist < best) and brain:CanBuildStructureAt(id, place) then
+            nearest, best = place, deposit.Dist
         end
     end
     return nearest
@@ -155,11 +153,25 @@ local function Equip(army)
         end
         Modules.Give(army, 't2_mex')
     end
+    if Act >= 4 then
+        Tech.Give(army, 't3_mex')
+        for _, id in ipairs({ 'light_frames', 'long_sights', 'engineering' }) do
+            Relics.Give(army, id)
+        end
+        Modules.Give(army, 'second_factory')
+    end
+    if Act >= 5 then
+        for _, id in ipairs({ 'plating', 'hot_barrels', 'rapid_loaders', 'deep_drills' }) do
+            Relics.Improve(army, id)
+        end
+        Modules.Give(army, 't2_power')
+        Modules.Improve(army, 't2_factory')
+    end
 end
 
 local function Fight(fight, stop, place, rolled)
     rolled[stop][place] = fight.id
-    Route.Unpack(Act, { Stop = 1, Place = 1, Rolled = rolled })
+    Route.Unpack(Act, { Stop = 1, Place = 1, Rolled = rolled, Order = { 1, 2, 3, 4 } })
     Screens.CloseAll()
     Run.State().Phase = 'sector'
     Run.GoTo(stop, place)
@@ -187,13 +199,25 @@ local function Fight(fight, stop, place, rolled)
 end
 
 ForkThread(function()
-    WaitSeconds(3)
+    -- Everyone goes as the first commander there is.
+    while Run.State().Phase ~= 'sector' do
+        for _, army in ipairs(Players) do
+            local screen = Screens.Describe(army)
+            if screen then
+                Screens.Pick(army, screen.Number, 1)
+            end
+        end
+        WaitSeconds(0.5)
+    end
+    WaitSeconds(1)
     for _, army in ipairs(Players) do
         Equip(army)
     end
-    local boss = Data.Bosses[Act]
+    -- The boss of this act in a longer run, and the one it has as a run's last act.
+    local last = Data.Bosses[table.getn(Data.Bosses)]
+    local bosses = Act < table.getn(Data.Bosses) and { Data.Bosses[Act], last } or { last }
     local function Rolled()
-        return { { 'landing' }, { 'pack', 'landing' }, { 'pack', 'landing' }, {}, { boss.id } }
+        return { { 'landing' }, { 'pack', 'landing' }, { 'pack', 'landing' }, {}, { last.id } }
     end
     for _, fight in ipairs(Data.Fights) do
         Fight(fight, 2, 2, Rolled())
@@ -201,6 +225,8 @@ ForkThread(function()
     for _, fight in ipairs(Data.Elites) do
         Fight(fight, 3, 1, Rolled())
     end
-    Fight(boss, 5, 1, Rolled())
+    for _, boss in ipairs(bosses) do
+        Fight(boss, 5, 1, Rolled())
+    end
     LOG('Requiem balance: done')
 end)

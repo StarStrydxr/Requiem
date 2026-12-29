@@ -1,206 +1,118 @@
 #!/usr/bin/env python3
-"""Generates the maps of the acts.
+"""Makes the maps of the acts, out of maps from the Neroxis Map Generator.
 
-    pip install numpy
-    python dev/maps.py            # writes maps/requiem_act1.v0001 and the others in ACTS
-    python dev/maps.py --check    # only checks that the maps in the repository are what this makes
+    pip install numpy scipy
+    python dev/maps.py --neroxis NeroxisGen_1.23.0.jar --java <java 25>    # makes all of them again
+    python dev/maps.py --neroxis ... --act 2                               # only this one
+    python dev/maps.py --check                                             # checks the ones that are there
 
-An act's map is 1024 by 1024 and has four sectors, each a quarter of it: 512 by 512, with room for
-eight players on one side and eight opponents on the other. Fewer players use fewer of the places,
-in order, and the mod shrinks the sector to fit (modules/sim/Places.lua). Markers in the save file
-say where everything is:
+The generator is FAF's own: https://github.com/FAForever/Neroxis-Map-Generator (MIT). It shapes and
+paints the land. An act's map is 1024 by 1024 and has four sectors, each a generated map of 512 by
+512 with its two halves alike. This joins the four, finds places for eight players on one half and
+eight opponents opposite them, and puts mass points where they can be built on.
 
-    S1_P1 .. S1_P8    where players gate in, in the first sector
-    S1_E1 .. S1_E8    where opponents have their bases
-    S1_F1 .. S1_F4    other places their waves can come from
-    S1_Zone           what's fought over in the middle
+A sector is played on as much of it as the group needs (modules/sim/Places.lua). Places 1 to 4 are
+near each other, and so are 5 to 8, somewhere else in the sector: a small group that comes back to a
+sector later in a long act fights over other ground. Markers in the save file say where all is:
 
-Everything is made here. The maps name the game's textures and props, but none are copied. The file
-format is described in RTS Core Engine's src/engine/assets/scmap.rs.
+    S1_P1 .. S1_P8        where players gate in, in the first sector
+    S1_E1 .. S1_E8        where opponents have their bases, each opposite the player of its number
+    S1_Zone1, S1_Zone2    what's fought over in the middle, for places 1 to 4 and for 5 to 8
+    S1_F1 ..              places on the way that waves can come from
+    S1_P1_M1 .. M6, H     the mass points and the hydrocarbon deposit of a base. E1 has them too
+    S1_X1 ..              mass points further out
+    S1_Y1 ..              hydrocarbon deposits further out
+
+They aren't the game's own kind of marker for deposits: the mod makes the deposits when a sector is
+entered, only for those who play, so that none show where nobody can build.
 """
 import argparse
-import struct
+import math
+import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 try:
     import numpy as np
+    from scipy import ndimage
 except ImportError:
-    sys.exit("This needs numpy: pip install numpy")
+    sys.exit("This needs numpy and scipy: pip install numpy scipy")
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import scmap
 
 MAPS = Path(__file__).resolve().parent.parent / "maps"
 SIZE, SECTOR = 1024, 512
-PLAYERS = 8
-
-GROUND, WATER, ABYSS = 24.0, 17.5, 2.5
+PLAYERS, GROUP = 8, 4
 STEEPEST = 0.75  # what land units can still climb, in height per unit of ground
 
-# A sector as seen with the players on the left (u) and the opponents on the right. v goes across.
-# The first places are the middle ones, so that a sector for few players is a small one.
-LANES = [(176, 201), (176, 311), (104, 256), (176, 91), (176, 421), (104, 146), (104, 366), (104, 470)]
-FLANKS = [(256, 146), (256, 366), (256, 40), (256, 476)]
-ZONE = (256, 256)
-# Mass points to expand to, on the way to the enemy.
-EXPANSIONS = [(u, v) for v in (201, 311, 91, 421) for u in (229, 283)]
+# As in modules/sim/Places.lua.
+MARGIN, LEAST = 88, 224
 
-# How a sector is turned: from (u, v) to (x, z).
-TURNS = [lambda u, v: (u, v), lambda u, v: (v, u), lambda u, v: (SECTOR - u, v), lambda u, v: (v, SECTOR - u)]
+BASE = 30  # a base's room is level this far out, and its edge goes over into the land up to BASE_EDGE
+BASE_EDGE = 68  # far enough that it's no step: shots don't get over one, and a fight at it never ends
+AROUND = 44  # how far out a place has to be about level already
+APART = 72  # between two bases
+FURTHER = 64  # as many mass points as this lie outside the bases of a sector
 
-EVERGREEN = dict(
-    light=[1.6, -0.5141, 0.4848, -0.7076, 0, 0, 0, 1.03, 0.94, 0.79, 0.69, 0.69, 0.95, 0, 0, 0, 0.0112, 0, 0.34, 0.39, 0.31, 0, 520],
-    water=[0, 0.21, 0.09, 0.156, 0.376, 0.38, 0.14, 1.5, 1, 0.752, 41.3, 3.9, 0.0995, -0.9626, 0.2519, 0.52, 0.47, 0.35, 0.83, 0.165],
-    sky="/textures/environment/skycube_geothermal02a.dds", ramp="/textures/engine/waterramp_eg.dds",
-    albedo=[("evergreen2/layers/eg_gravel005_albedo", 4), ("evergreen2/layers/evgrass005_albedo", 4),
-            ("evergreen2/layers/evgrass009_albedo", 3.5), ("evergreen2/layers/evrock008_albedo", 16.8),
-            ("evergreen2/layers/eg_dirt003_albedo", 4)],
-    upper=("evergreen/layers/macrotexture000_albedo", 128),
-    normal=[("tundra/layers/tund_sandlight_normal", 8.75), ("evergreen2/layers/evtrans01_normals", 4),
-            ("evergreen2/layers/evtrans01_normals", 11.5), ("evergreen2/layers/evrock007_normal", 16),
-            ("evergreen2/layers/evtrans01_normals", 4)],
-    trees=["evergreen/props/trees/groups/oak01_group1", "evergreen/props/trees/groups/brch01_group01", "evergreen/props/trees/groups/dc01_group1"],
-    rocks=["evergreen/props/rocks/rock02", "evergreen/props/rocks/fieldstone02", "evergreen/props/rocks/rockpile01"],
-    terrain=223, forest=0.56, colours=[(86, 104, 58), (120, 110, 84), (70, 110, 130)])
+# Around a base's middle. The first six mass points are for the mod's own extractors.
+BASE_MASS = [(0, -13), (0, 13), (-13, 0), (13, 0), (-14, -14), (14, 14)]
+BASE_HYDRO = (-21, 12)
 
-RED_ROCK = dict(
-    light=[1.5, 0.6014, 0.7431, 0.2933, 0, 0, 0, 1.41, 1.13, 0.91, 0.28, 0.28, 0.33, 0, 0, 0, 0, 0.1212, 0.18, 0.09, 0.09, 0, 360],
-    water=[0.44, 0.13, 0.04, 0.339, 0, 0.375, 0, 1.12, 1, 0.932, 11, 4.125, 0.0995, -0.9626, 0.2519, 1.04, 0.58, 0.14, 1.83, 0.083],
-    sky="/textures/environment/skycube_redrocks10.dds", ramp="/textures/engine/waterramp_redrock03.dds",
-    albedo=[("red barrens/layers/rb_rock_albedo", 16), ("red barrens/layers/rb_sand_albedo", 4),
-            ("red barrens/layers/rb_cracked_albedo", 8), ("red barrens/layers/rb_rock07_albedo", 4),
-            ("red barrens/layers/rb_rock06_albedo", 8)],
-    upper=("red barrens/layers/macrotexture001_albedo", 128),
-    normal=[("red barrens/layers/rb_rock_normal", 16), ("red barrens/layers/rb_sand_normal", 4),
-            ("red barrens/layers/rb_cracked02_normal", 8), ("red barrens/layers/rb_rock_normal", 4),
-            ("red barrens/layers/rb_rock_normal", 4)],
-    trees=["redrocks/props/trees/groups/redtree01_group1", "redrocks/props/trees/groups/carotenoid01_group1"],
-    rocks=["redrocks/props/boulder02", "redrocks/props/rock02", "redrocks/props/rock_sm03"],
-    terrain=154, forest=0.66, colours=[(150, 92, 62), (112, 62, 44), (110, 60, 40)])
-
-LAVA = dict(
-    light=[1.23, 0.4503, 0.6428, -0.6197, 0.28, 0.28, 0.28, 1.7, 0.85, 0.69, 0.19, 0, 0.24, 0.6, 0, 0, 0, 0.08, 0.59, 0.01, 0.01, 0, 560],
-    water=[0.78, 0.33, 0, 0, 0.11, 0.375, 0, 2, 0.5, 0.422, 49, 0, 0.0995, -0.9626, 0.2519, 1.25, 0.44, 0.42, 5.41, 0],
-    sky="/textures/environment/skycube_redrocks09a.dds", ramp="/textures/engine/waterramp_redrock.dds",
-    albedo=[("lava/layers/lav_gravel_albedo", 4), ("lava/layers/lav_cracked02_albedo", 4),
-            ("lava/layers/lav_ribbon01_albedo", 8), ("lava/layers/lav_rock01_albedo", 4), ("lava/layers/lav_rock03_albedo", 4)],
-    upper=("lava/layers/lav_macrotexture000_albedo", 51.5),
-    normal=[("lava/layers/lav_gravel_normals", 8), ("red barrens/layers/rb_cracked02_normal", 4),
-            ("lava/layers/lav_ribbon_normals", 8), ("lava/layers/lav_rock01_normals", 4), ("lava/layers/lav_rock04_normals", 4)],
-    trees=["lava/props/trees/groups/dead01_group1", "lava/props/trees/groups/dead01_group2"],
-    rocks=["lava/props/rocks/lav_rock02", "lava/props/rocks/lav_rock04", "lava/props/rocks/lav_rock05"],
-    terrain=157, forest=0.68, colours=[(74, 62, 60), (48, 42, 44), (190, 74, 20)])
-
-# For each act: its look, a seed, and its sectors in the order of the route's fights: the land's
-# shape, how it's turned, and how closed in it is (0 to 1).
+# For each act: its look (a biome of the generator's), the colours of its preview (ground, cliff,
+# water), and its sectors: the generator's terrain style, which way its halves mirror ("X": left and
+# right, "Z": top and bottom), its props, and where to start looking for a seed.
 ACTS = {
-    1: dict(name="Requiem act 1: The Verge", look=EVERGREEN, seed=11,
-            sectors=[("hills", 0, 0.35), ("river", 1, 0.4), ("canyon", 2, 0.6), ("open", 3, 0.25)]),
-    2: dict(name="Requiem act 2: The Shelf", look=RED_ROCK, seed=23,
-            sectors=[("canyon", 1, 0.65), ("hills", 0, 0.5), ("river", 3, 0.5), ("open", 2, 0.35)]),
-    3: dict(name="Requiem act 3: The Furnace", look=LAVA, seed=37,
-            sectors=[("river", 0, 0.45), ("canyon", 3, 0.7), ("hills", 2, 0.55), ("open", 1, 0.3)]),
+    1: dict(name="The Verge", biome="WONDER", colours=[(92, 112, 58), (112, 104, 84), (64, 104, 124)],
+            sectors=[("BASIC", "X", "BASIC", 100), ("VALLEY", "Z", "ROCK_FIELD", 203),
+                     ("CENTER_LAKE", "X", "BASIC", 300), ("LITTLE_MOUNTAIN", "Z", "BOULDER_FIELD", 401)]),
+    2: dict(name="The Shelf", biome="DESERT", colours=[(176, 146, 96), (124, 96, 66), (84, 118, 122)],
+            sectors=[("CENTER_LAKE", "Z", "BOULDER_FIELD", 100), ("MOUNTAIN_RANGE", "X", "BASIC", 200),
+                     ("BASIC", "Z", "ROCK_FIELD", 300), ("FRACTAL_LAND", "X", "BOULDER_FIELD", 400)]),
+    3: dict(name="The Furnace", biome="MOONLIGHT", colours=[(150, 72, 32), (84, 78, 76), (72, 84, 104)],
+            sectors=[("LITTLE_MOUNTAIN", "X", "ROCK_FIELD", 101), ("FRACTAL_LAND", "Z", "BASIC", 202),
+                     ("VALLEY", "X", "BOULDER_FIELD", 301), ("CENTER_LAKE", "Z", "ROCK_FIELD", 400)]),
+    4: dict(name="The Hollow", biome="CRYSTALLINE", colours=[(72, 62, 62), (44, 40, 42), (56, 70, 84)],
+            sectors=[("MOUNTAIN_RANGE", "Z", "ROCK_FIELD", 101), ("BASIC", "X", "BOULDER_FIELD", 200),
+                     ("FRACTAL_PLATEAU", "X", "BASIC", 331), ("VALLEY", "Z", "BASIC", 404)]),
+    5: dict(name="The Crown", biome="FRITHEN", colours=[(196, 206, 214), (120, 128, 138), (90, 128, 156)],
+            sectors=[("CENTER_LAKE", "X", "BASIC", 100), ("LITTLE_MOUNTAIN", "Z", "ROCK_FIELD", 200),
+                     ("FRACTAL_LAND", "X", "BASIC", 300), ("MOUNTAIN_RANGE", "Z", "BOULDER_FIELD", 403)]),
 }
 
-
-# ---- shapes ------------------------------------------------------------------------------------
 
 def smooth(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1)
     return t * t * (3 - 2 * t)
 
 
-def noise(rng, size, cell, octaves=4):
-    """Smooth noise from 0 to 1 on a size by size grid, whose largest features are `cell` wide."""
-    total, weight, amplitude = np.zeros((size, size)), 0, 1.0
-    for _ in range(octaves):
-        count = int(size / cell) + 3
-        grid = rng.random((count, count))
-        at = np.arange(size) / cell
-        i = at.astype(int)
-        f = at - i
-        f = f * f * (3 - 2 * f)
-        rows = grid[:, i] * (1 - f) + grid[:, i + 1] * f
-        total += amplitude * (rows[i] * (1 - f)[:, None] + rows[i + 1] * f[:, None])
-        weight += amplitude
-        amplitude /= 2
-        cell = max(cell / 2, 2)
-    total /= weight
-    low, high = np.quantile(total, [0.01, 0.99])
-    return np.clip((total - low) / (high - low), 0, 1)
+# ---- the generator -----------------------------------------------------------------------------
+
+def generate(tools, biome, style, mirror, props, seed):
+    """One map from the generator, and where it put mass and hydrocarbon."""
+    with tempfile.TemporaryDirectory() as folder:
+        done = subprocess.run([tools.java, "-jar", tools.neroxis, "--out-path", folder, "--map-size", str(SECTOR), "--spawn-count", "16",
+                               "--num-teams", "2", "--terrain-symmetry", mirror, "--biome", biome, "--terrain-style", style,
+                               "--prop-style", props, "--resource-style", "BASIC", "--seed", str(seed)], capture_output=True, text=True)
+        made = next(Path(folder).glob("*/*.scmap"), None)
+        if not made:
+            sys.exit(f"The generator made nothing:\n{done.stdout}\n{done.stderr}")
+        land = scmap.read(made)
+        shadows = next(made.parent.glob("env/decals/map_shadows.dds"), None)
+        land["shadows"] = shadows and shadows.read_bytes()
+        save = made.with_name(made.stem + "_save.lua").read_text(encoding="utf-8")
+    land["resources"] = {"Mass": [], "Hydrocarbon": []}
+    for marker in re.findall(r"\['(?:Mex|Mass|Hydro)[^\n]*?\] = \{(.*?)\n\s*\}", save, re.S):
+        kind = re.search(r"\['type'\] = STRING\( '(\w+)' \)", marker)
+        at = re.search(r"\['position'\] = VECTOR3\( ([\d.]+), [\d.-]+, ([\d.]+) \)", marker)
+        if kind and at and kind[1] in land["resources"]:
+            land["resources"][kind[1]].append((float(at[1]), float(at[2])))
+    return land
 
 
-def to_segments(u, v, segments):
-    """The distance from every point to the nearest of some lines."""
-    nearest = np.full(u.shape, 1e9)
-    for (au, av), (bu, bv), width in segments:
-        du, dv = bu - au, bv - av
-        length = max(du * du + dv * dv, 1e-6)
-        t = np.clip(((u - au) * du + (v - av) * dv) / length, 0, 1)
-        nearest = np.minimum(nearest, np.hypot(u - au - t * du, v - av - t * dv) - width)
-    return nearest
-
-
-def sector(rng, shape, closed):
-    """Heights of one sector, seen from the players' side, and where things are in it."""
-    size = SECTOR + 1
-    v, u = np.mgrid[0:size, 0:size].astype(float)
-    players = LANES
-    enemies = [(SECTOR - pu, pv) for pu, pv in LANES]
-    warp_u = (noise(rng, size, 70, 2) - 0.5) * 34
-    warp_v = (noise(rng, size, 70, 2) - 0.5) * 34
-
-    # Roads that must stay open.
-    roads = []
-    for side in (players, enemies):
-        front = sorted((p for p in side if p[1] and abs(p[0] - SECTOR / 2) < 100), key=lambda p: p[1])
-        roads += [(a, b, 9) for a, b in zip(front, front[1:])]
-        for place in side:
-            if place not in front:
-                near = sorted(front, key=lambda p: abs(p[1] - place[1]))[:2]
-                roads += [(place, p, 9) for p in near]
-    for i in (0, 1, 3, 4):
-        roads.append((players[i], enemies[i], 10))
-    roads += [(ZONE, players[0], 9), (ZONE, players[1], 9), (ZONE, enemies[0], 9), (ZONE, enemies[1], 9)]
-    for flank in FLANKS:
-        roads.append((flank, min(players, key=lambda p: abs(p[1] - flank[1]) + abs(p[0] - flank[0])), 7))
-        roads.append((flank, min(enemies, key=lambda p: abs(p[1] - flank[1]) + abs(p[0] - flank[0])), 7))
-    road = to_segments(u + warp_u, v + warp_v, roads)
-    # Rooms: straight distances, so that a base is where its marker is.
-    room = to_segments(u, v, [(p, p, 31) for p in players + enemies] + [(ZONE, ZONE, 24)] + [(f, f, 9) for f in FLANKS + EXPANSIONS])
-    clear = np.minimum(road, room)
-
-    height = GROUND + (noise(rng, size, 150, 3) - 0.5) * 5
-    rock = noise(rng, size, 60, 4)
-    if shape == "river":
-        course = SECTOR / 2 + (noise(rng, size, 120, 2) - 0.5) * 70
-        water = smooth(30, 12, np.abs(u - course)) * smooth(-2, 9, clear)
-        height -= water * (GROUND - ABYSS - 6)
-        rock = rock * smooth(20, 60, np.abs(u - course))
-    density = {"hills": 0.62, "river": 0.6, "canyon": 0.4, "open": 0.72}[shape] - 0.3 * (closed - 0.4)
-    field = rock + 0.25 * smooth(8, 60, clear)
-    cliff = smooth(density + 0.1, density + 0.16, field) * smooth(5, 13, clear)
-    height += cliff * (11 + 8 * noise(rng, size, 40, 2))
-    # The edge of the sector, so that it feels like a place of its own.
-    edge = np.minimum(np.minimum(u, SECTOR - u), np.minimum(v, SECTOR - v))
-    height += smooth(15, 5, edge + (noise(rng, size, 30, 2) - 0.5) * 8) * smooth(2, 9, clear) * 24
-
-    # Bases and mass points stand on level ground.
-    for (pu, pv), outer, inner in [(e, 13, 5) for e in EXPANSIONS] + [(p, 44, 30) for p in players + enemies + [ZONE]]:
-        away = np.hypot(u - pu, v - pv)
-        level = max(height[pv, pu], WATER + 2)
-        blend = smooth(outer, inner, away)
-        height = height * (1 - blend) + level * blend
-    return height, road, room
-
-
-def blur(a, radius):
-    for axis in (0, 1):
-        padded = np.concatenate([np.repeat(a.take([0], axis), radius + 1, axis), a, np.repeat(a.take([-1], axis), radius, axis)], axis)
-        total = np.cumsum(padded, axis)
-        n = a.shape[axis]
-        width = 2 * radius + 1
-        a = (total.take(range(width, width + n), axis) - total.take(range(0, n), axis)) / width
-    return a
-
+# ---- finding places ----------------------------------------------------------------------------
 
 def slope_of(height):
     """How much the ground rises within each square: what decides where units can walk."""
@@ -208,239 +120,293 @@ def slope_of(height):
     return corners.max(0) - corners.min(0)
 
 
-# ---- places ------------------------------------------------------------------------------------
-
-# Mass points around a base, from its middle. The first six are for the mod's own mexes.
-MASS = [(0, -13), (0, 13), (-13, 0), (13, 0), (-14, -14), (14, 14), (27, -15), (-15, 27)]
-HYDRO = (-21, 12)
+def walkable(height, water):
+    """Where a group of units five wide can go."""
+    return ndimage.minimum_filter((slope_of(height) <= STEEPEST) & (height[:-1, :-1] > water + 0.2), 5)
 
 
-def places(act):
-    """Everything with a position, by name, in the map's coordinates."""
-    found, mass, hydro = {}, [], []
-    for number, (_, turn, _) in enumerate(act["sectors"]):
-        left, top = (number % 2) * SECTOR, (number // 2) * SECTOR
-
-        def at(u, v):
-            x, z = TURNS[turn](u, v)
-            return left + x + 0.5, top + z + 0.5
-        enemies = [(SECTOR - pu, pv) for pu, pv in LANES]
-        for kind, points in (("P", LANES), ("E", enemies), ("F", FLANKS)):
-            for i, point in enumerate(points):
-                found[f"S{number + 1}_{kind}{i + 1}"] = at(*point)
-        found[f"S{number + 1}_Zone"] = at(*ZONE)
-        for i in range(PLAYERS):
-            x, z = found[f"S{number + 1}_P{i + 1}"]
-            mass += [(x + dx, z + dz) for dx, dz in MASS]
-            hydro.append((x + HYDRO[0], z + HYDRO[1]))
-        mass += [at(*point) for point in EXPANSIONS]
-    for i in range(PLAYERS):
-        found[f"ARMY_{i + 1}"] = found[f"S1_P{i + 1}"]
-    return found, mass, hydro
+def disc(radius):
+    y, x = np.mgrid[-radius:radius + 1, -radius:radius + 1]
+    return x * x + y * y <= radius * radius
 
 
-# ---- the map file ------------------------------------------------------------------------------
-
-def dds(width, height, data, fourcc=None):
-    if fourcc:
-        pixel = struct.pack("<II4s5I", 32, 4, fourcc, 0, 0, 0, 0, 0)
-        pitch, flags = width * height, 0x81007
-    else:
-        pixel = struct.pack("<II4s5I", 32, 0x41, b"\0" * 4, 32, 0xFF0000, 0xFF00, 0xFF, 0xFF000000)
-        pitch, flags = width * 4, 0x100F
-    header = struct.pack("<4s7I", b"DDS ", 124, flags, height, width, pitch, 0, 0) + b"\0" * 44 + pixel
-    return header + struct.pack("<5I", 0x1000, 0, 0, 0, 0) + data
+def distance(a, b):
+    return math.hypot(a[0] - b[0], a[1] - b[1])
 
 
-def bc_indices(block, low, high, steps):
-    """Which of `steps` evenly spaced values from low to high is nearest."""
-    span = np.maximum(high - low, 1e-6)
-    return np.clip(np.rint((block - low) / span * steps), 0, steps).astype(np.uint64)
+def area_of(points, middle):
+    """The part of a sector that's played on, as AreaFor in modules/sim/Places.lua has it."""
+    sides = []
+    for axis in (0, 1):
+        low = min(p[axis] for p in points) - MARGIN
+        high = max(p[axis] for p in points) + MARGIN
+        short = max(0, LEAST - (high - low)) / 2
+        sides.append((max(0, low - short), min(SECTOR, high + short)))
+    return sides[0][0], sides[1][0], sides[0][1], sides[1][1]
 
 
-def dxt5(red, green, blue, alpha):
-    """Compresses four channels of 0 to 255. Each block's colour runs between its extremes."""
-    h, w = green.shape
-
-    def blocks(channel):
-        return channel.reshape(h // 4, 4, w // 4, 4).transpose(0, 2, 1, 3).reshape(-1, 16)
-    r, g, b, a = (blocks(np.broadcast_to(c, (h, w)).astype(float)) for c in (red, green, blue, alpha))
-    out = np.zeros((len(a), 16), np.uint8)
-
-    high, low = np.rint(a.max(1, keepdims=True)), np.rint(a.min(1, keepdims=True))
-    out[:, 0], out[:, 1] = high[:, 0], low[:, 0]
-    level = bc_indices(a, low, high, 7)  # 7 is the high end, whose code is 0, and 0 the low end, code 1
-    code = np.where(level == 7, 0, np.where(level == 0, 1, 8 - level)).astype(np.uint64)
-    code = np.where(high > low, code, 0).astype(np.uint64)
-    bits = np.zeros(len(a), np.uint64)
-    for i in range(16):
-        bits |= code[:, i] << np.uint64(3 * i)
-    for i in range(6):
-        out[:, 2 + i] = (bits >> np.uint64(8 * i)) & np.uint64(255)
-
-    # Along green, which is what varies in both of a map's compressed textures.
-    first, last = g.argmax(1), g.argmin(1)
-    rows = np.arange(len(g))
-
-    def packed(at):
-        return (np.rint(r[rows, at] * 31 / 255).astype(int) << 11 | np.rint(g[rows, at] * 63 / 255).astype(int) << 5
-                | np.rint(b[rows, at] * 31 / 255).astype(int))
-    c0, c1 = packed(first), packed(last)
-    swap = c0 < c1
-    c0, c1 = np.where(swap, c1, c0), np.where(swap, c0, c1)
-    level = bc_indices(g, g.min(1, keepdims=True), g.max(1, keepdims=True), 3)
-    level = np.where(swap[:, None], 3 - level.astype(int), level.astype(int))
-    code = np.choose(level, [1, 3, 2, 0]).astype(np.uint32)
-    code = np.where((c0 == c1)[:, None], 0, code).astype(np.uint32)
-    out[:, 8], out[:, 9], out[:, 10], out[:, 11] = c0 & 255, c0 >> 8, c1 & 255, c1 >> 8
-    for y in range(4):
-        out[:, 12 + y] = code[:, 4 * y] | code[:, 4 * y + 1] << 2 | code[:, 4 * y + 2] << 4 | code[:, 4 * y + 3] << 6
-    return out.tobytes()
+class NoRoom(Exception):
+    pass
 
 
-def text(value):
-    return value.encode() + b"\0"
+def lay_out(land, mirror):
+    """Places for both sides, on level ground, with their mass points. Changes the land to fit."""
+    height, water = land["height"], land["water_levels"][0]
+    across = (lambda p: (SECTOR - p[0], p[1])) if mirror == "X" else (lambda p: (p[0], SECTOR - p[1]))
+    towards = 0 if mirror == "X" else 1
+
+    # Where a base could be levelled into the ground without tearing a cliff into it, looked up on every fourth point.
+    coarse = height[::4, ::4]
+
+    def around(points, radius, find):
+        return find(points, footprint=disc(radius // 4))
+    rough = around(coarse, AROUND, ndimage.maximum_filter) - around(coarse, AROUND, ndimage.minimum_filter)
+    dry = around(coarse, BASE + 2, ndimage.minimum_filter) > water
+    fits = [(x, z) for z in range(48, SECTOR - 47, 4) for x in range(48, SECTOR - 47, 4)
+            if (x, z)[towards] <= SECTOR / 2 - 48 and rough[z // 4, x // 4] < 8 and dry[z // 4, x // 4]]
+    if len(fits) < 60:
+        raise NoRoom("too little level ground")
+
+    def uneven(p):
+        return rough[p[1] // 4, p[0] // 4]
+
+    def facing(p):
+        return SECTOR - 2 * p[towards]
+
+    def spread(points):
+        x0, z0, x1, z1 = area_of([*points, *map(across, points)], None)
+        return (x1 - x0) * (z1 - z0)
+
+    places = []
+    for _ in range(PLAYERS // GROUP):
+        free = [p for p in fits if all(distance(p, q) >= APART for q in places)]
+        first = [p for p in free if 156 <= facing(p) <= 210]
+        if not first:
+            raise NoRoom("nowhere to begin")
+        # The first of a group: opposite its opponent at a good distance, level, and far from the other group.
+        group = [min(first, key=lambda p: abs(facing(p) - 180) / 10 + uneven(p) - sum(min(distance(p, q), 260) for q in places[:1]) / 12
+                     + abs(p[1 - towards] - SECTOR / 2) / (1e9 if places else 40))]
+        while len(group) < GROUP:
+            near = [p for p in free if all(distance(p, q) >= APART for q in group) and facing(p) <= 380]
+            if not near:
+                raise NoRoom("no room for a whole group")
+            group.append(min(near, key=lambda p: spread([*group, p]) + 60 * uneven(p) + 25 * min(distance(p, q) for q in group)))
+        places += group
+    opposite = [across(p) for p in places]
+
+    zones = []
+    calm = around(coarse, 24, ndimage.maximum_filter) - around(coarse, 24, ndimage.minimum_filter)
+    dry = around(coarse, 20, ndimage.minimum_filter) > water
+    for group in (places[:GROUP], places[GROUP:]):
+        beside = sum(p[1 - towards] for p in group[:2]) / 2
+        spots = [((SECTOR // 2, v) if mirror == "X" else (v, SECTOR // 2)) for v in range(40, SECTOR - 39, 4)]
+        spots = [s for s in spots if calm[s[1] // 4, s[0] // 4] < 8 and dry[s[1] // 4, s[0] // 4] and all(distance(s, z) > 60 for z in zones)]
+        if not spots:
+            raise NoRoom("no middle to fight over")
+        zones.append(min(spots, key=lambda s: abs(s[1 - towards] - beside)))
+        if abs(zones[-1][1 - towards] - beside) > 70:
+            raise NoRoom("the middle is too far away")
+
+    # Level ground.
+    z, x = np.mgrid[0:SECTOR + 1, 0:SECTOR + 1]
+    height = height.copy()
+
+    def level(points, inner, outer):
+        away = [np.hypot(x - p[0], z - p[1]) for p in points]
+        grounds = [max(float(np.mean(height[a < inner])), water + 2) for a in away]
+        share = [smooth(outer, inner, a) for a in away]
+        # Between two of them, the ground goes from the height of one to that of the other.
+        pull = [s / np.maximum(a - inner, 0.01) ** 2 for s, a in zip(share, away)]
+        ground = sum(g * p for g, p in zip(grounds, pull)) / np.maximum(np.sum(pull, 0), 1e-9)
+        blend = np.max(share, 0)
+        height[:] = height * (1 - blend) + ground * blend
+    level(places + opposite, BASE, BASE_EDGE)
+    level(zones, 18, 26)
+
+    # Mass points further out: two for every base, on the way to the enemy, and the generator's own.
+    walk = walkable(height, water)
+    calm = ndimage.maximum_filter(height, 7) - ndimage.minimum_filter(height, 7)
+    region = ndimage.label(walk)[0]
+    home = region[places[0][1], places[0][0]]
+    bases = places + opposite
+
+    def good(p, taken):
+        px, pz = int(p[0]), int(p[1])
+        return (28 < px < SECTOR - 28 and 28 < pz < SECTOR - 28 and calm[pz, px] < 0.8 and height[pz, px] > water + 0.8 and region[pz, px] == home
+                and all(distance(p, q) >= 38 for q in bases) and all(distance(p, q) >= 10 for q in taken) and all(distance(p, q) >= 8 for q in zones))
+    further = []
+    for p in places:
+        found = [(px, pz) for pz in range(int(p[1]) - 84, int(p[1]) + 85, 4) for px in range(int(p[0]) - 84, int(p[0]) + 85, 4)
+                 if 42 <= distance(p, (px, pz)) <= 84 and (px, pz)[towards] <= SECTOR / 2 - 5]
+        for _ in range(2):
+            spots = [q for q in found if good(q, further) and all(distance(q, f) >= 18 for f in further)]
+            if not spots:
+                raise NoRoom("no mass points on the way")
+            best = min(spots, key=lambda q: distance(p, q) - 0.8 * (q[towards] - p[towards]))
+            further += [best, across(best)]
+    for p in sorted(land["resources"]["Mass"], key=lambda p: min(distance(p, q) for q in bases)):
+        if len(further) < FURTHER and p[towards] < SECTOR / 2 - 10 and all(good(q, further) and distance(q, f) >= 20 for q in (p, across(p)) for f in further):
+            further += [p, across(p)]
+    wells = []
+    for p in sorted(land["resources"]["Hydrocarbon"]):
+        if p[towards] < SECTOR / 2 - 12 and all(good(q, wells) and distance(q, f) >= 18 for q in (p, across(p)) for f in further + wells):
+            wells += [p, across(p)]
+    level(further, 3, 6)
+    if wells:
+        level(wells, 7, 10)
+
+    # Where waves can come from: spread over the ground that can be walked, away from every base.
+    walk = walkable(height, water)
+    region = ndimage.label(walk)[0]
+    home = region[places[0][1], places[0][0]]
+    open_ground = [(px, pz) for pz in range(24, SECTOR - 23, 8) for px in range(24, SECTOR - 23, 8)
+                   if region[pz, px] == home and all(distance((px, pz), q) > 46 for q in bases)]
+    flanks = []
+    while open_ground and len(flanks) < 16:
+        flanks.append(max(open_ground, key=lambda p: min([distance(p, q) for q in flanks + zones], default=0)))
+
+    # Whoever plays has to be able to walk to all of it without leaving the area.
+    for first in (0, GROUP):
+        order = [(first + i) % PLAYERS for i in range(PLAYERS)]
+        for count in range(1, PLAYERS + 1):
+            used = [places[i] for i in order[:count]] + [opposite[i] for i in order[:count]]
+            x0, z0, x1, z1 = (int(v) for v in area_of(used, None))
+            inside = np.zeros_like(walk)
+            inside[z0 + 4:z1 - 4, x0 + 4:x1 - 4] = walk[z0 + 4:z1 - 4, x0 + 4:x1 - 4]
+            reach = ndimage.label(inside)[0]
+            wanted = {reach[p[1], p[0]] for p in [*used, zones[first // GROUP]]}
+            if 0 in wanted or len(wanted) != 1:
+                raise NoRoom(f"{count} players can't reach each other")
+    land["height"] = height
+    return dict(P=places, E=opposite, Zone=zones, F=flanks, X=further, Y=wells)
 
 
-def floats(*values):
-    return struct.pack(f"<{len(values)}f", *values)
+# ---- one map out of four -----------------------------------------------------------------------
+
+def corner(index):
+    return (index % 2) * SECTOR, (index // 2) * SECTOR
 
 
-def props(rng, look, height, slope, open_ground):
-    """Trees where the forest noise is high and rocks here and there, off the roads and out of the bases."""
-    forest = noise(rng, SIZE + 1, 90, 3)
-    found = []
-    for z in range(6, SIZE - 6, 9):
-        for x in range(6, SIZE - 6, 9):
-            px, pz = x + rng.random() * 8, z + rng.random() * 8
-            i, j = int(pz), int(px)
-            if height[i, j] < WATER + 1 or open_ground[i, j] < 3:
-                continue
-            roll = rng.random()
-            if forest[i, j] > look["forest"] and slope[i, j] < 1.2 and roll < 0.6:
-                name, scale = look["trees"][rng.integers(len(look["trees"]))], 1.0
-            elif roll > 0.985:
-                name, scale = look["rocks"][rng.integers(len(look["rocks"]))], 1.0
-            else:
-                continue
-            turn = rng.random() * 2 * np.pi
-            c, s = np.cos(turn), np.sin(turn)
-            found.append(text(f"/env/{name}_prop.bp") + floats(px, height[i, j], pz, c, 0, -s, 0, 1, 0, s, 0, c, scale, scale, scale))
-    return struct.pack("<i", len(found)) + b"".join(found)
+def join(lands, name):
+    """One field of the four sectors as one array."""
+    size = len(lands[0][name])
+    whole = size - size % 2
+    joined = np.zeros((2 * whole, 2 * whole, *lands[0][name].shape[2:]), lands[0][name].dtype)
+    for index, land in enumerate(lands):
+        left, top = (index % 2) * whole, (index // 2) * whole
+        joined[top:top + whole, left:left + whole] = land[name][:whole, :whole]
+    return joined
 
 
-def build(number, act):
-    rng = np.random.default_rng(act["seed"])
-    look = act["look"]
-    height, open_ground = np.zeros((SIZE + 1, SIZE + 1)), np.zeros((SIZE + 1, SIZE + 1))
-    trodden = np.zeros((SIZE + 1, SIZE + 1))
-    for index, (shape, turn, closed) in enumerate(act["sectors"]):
-        made, road, room = sector(rng, shape, closed)
-        left, top = (index % 2) * SECTOR, (index // 2) * SECTOR
-        view = (slice(top, top + SECTOR + 1), slice(left, left + SECTOR + 1))
-        for target, source in ((height, made), (open_ground, np.minimum(road, room)), (trodden, smooth(6, -8, np.minimum(road, room + 12)))):
-            turned = [source, source.T, source[:, ::-1], source[:, ::-1].T][turn]
-            target[view] = turned
-    height = blur(height, 1)
-    slope = slope_of(height)
+def seams(lands, name, reach):
+    """Makes sectors meet at their borders: each gives way by half of the difference, less and less further in."""
+    fade = smooth(reach, 0, np.arange(reach + 1.0))
+    for one, two, turn in ((0, 1, True), (2, 3, True), (0, 2, False), (1, 3, False)):
+        a, b = (lands[i][name].swapaxes(0, 1) if turn else lands[i][name] for i in (one, two))
+        middle = (a[-1].astype(float) + b[0]) / 2
+        gap_a, gap_b = middle - a[-1], middle - b[0]
+        for d in range(reach + 1):
+            a[-1 - d] = a[-1 - d] + gap_a * fade[d]
+            b[d] = b[d] + gap_b * fade[d]
+
+
+def assemble(act, lands, found):
+    for land in lands:
+        land["low"], land["high"] = (scmap.pixels(land[name]).astype(float) for name in ("mask_low", "mask_high"))
+        land["height"] = land["height"].astype(float)
+        if land["water_levels"] != lands[0]["water_levels"] or land["albedo"] != lands[0]["albedo"]:
+            sys.exit("The sectors of an act don't have the same look")
+    seams(lands, "height", 26)
+    for name in ("low", "high"):
+        seams(lands, name, 12)
+    whole = dict(lands[0], size=SIZE)
+    height = np.zeros((SIZE + 1, SIZE + 1))
+    for index, land in enumerate(lands):
+        left, top = corner(index)
+        height[top:top + SECTOR + 1, left:left + SECTOR + 1] = land["height"]
+    whole["height"] = height
+    water, _, abyss = whole["water_levels"]
 
     dx = (np.roll(height, -1, 1) - np.roll(height, 1, 1))[:SIZE, :SIZE] / 2
     dz = (np.roll(height, -1, 0) - np.roll(height, 1, 0))[:SIZE, :SIZE] / 2
     length = np.sqrt(dx * dx + dz * dz + 1)
-    normals = dxt5(0, 127.5 - 127.5 * dz / length, 0, 127.5 - 127.5 * dx / length)
+    whole["normal"] = scmap.dds(SIZE, SIZE, scmap.dxt5(0, 127.5 - 127.5 * dz / length, 0, 127.5 - 127.5 * dx / length), b"DXT5")
+    depth = water - height[:SIZE:2, :SIZE:2]
+    shore = np.where(depth > 0, smooth(2.2, 0, depth), 1) * 255
+    whole["water_map"] = scmap.dds(SECTOR, SECTOR, scmap.dxt5(255, np.clip(depth / (water - abyss), 0, 1) * 255, shore, 0), b"DXT5")
+    for name, target in (("low", "mask_low"), ("high", "mask_high")):
+        mask = join(lands, name)
+        mask = mask.reshape(SECTOR, 2, SECTOR, 2, 4).mean((1, 3))  # half as fine, a quarter of the size
+        whole[target] = scmap.dds(SECTOR, SECTOR, np.rint(np.clip(mask, 0, 255)).astype(np.uint8).tobytes())
+    for name in ("foam", "flatness", "depth_bias", "terrain"):
+        whole[name] = join(lands, name)
 
-    half = height[:SIZE:2, :SIZE:2]
-    depth = WATER - half
-    water = dxt5(255, np.clip(depth / (WATER - ABYSS), 0, 1) * 255, np.where(depth > 0, smooth(2.2, 0, depth), 1) * 255, 0)
+    whole["decals"], whole["props"], textures = [], [], {}
+    for index, land in enumerate(lands):
+        left, top = corner(index)
+        taken = [(p, BASE - 2) for p in found[index]["P"] + found[index]["E"]] + [(p, 14) for p in found[index]["Zone"]]
+        taken += [(p, 5) for p in found[index]["X"]] + [(p, 8) for p in found[index]["Y"]]
+        for d in land["decals"]:
+            names = d["textures"]
+            if names[0].startswith("/maps/"):  # one of the two made for this land. Its shadows are worth having
+                if "shadows" not in names[0] or not land["shadows"]:
+                    continue
+                file = f"env/decals/sector{index + 1}_shadows.dds"
+                textures[file] = land["shadows"]
+                names = [f"/maps/{folder_of(act)}/{file}", ""]
+            whole["decals"].append(dict(d, textures=names, at=(d["at"][0] + left, d["at"][1], d["at"][2] + top)))
+        for prop, at, turn, scale in land["props"]:
+            if all(distance((at[0], at[2]), p) > room for p, room in taken):
+                x, z = at[0] + left, at[2] + top
+                whole["props"].append((prop, (x, float(height[int(z), int(x)]), z), turn, scale))
 
-    # Strata: grass, a second grass, rock on what's steep, and dirt where everyone walks.
-    steep = blur(slope[:SIZE:2, :SIZE:2], 1)
-    patches = noise(rng, SIZE // 2, 40, 4)
-    grass = smooth(WATER + 0.4, WATER + 2.4, half)
-    weights = [grass, 0.75 * smooth(0.45, 0.75, patches) * grass, smooth(0.5, 1.0, steep),
-               0.7 * trodden[:SIZE:2, :SIZE:2] * smooth(0.25, 0.7, noise(rng, SIZE // 2, 25, 3)) * grass]
-    paint = [np.rint(127 + 128 * np.clip(w, 0, 1)).astype(np.uint8) for w in weights]
-    mask = np.stack([paint[2], paint[1], paint[0], paint[3]], -1)  # blue, green, red, alpha
-
-    rock, wet = smooth(0.4, 1.0, slope[::4, ::4][:256, :256])[..., None], (height[:SIZE:4, :SIZE:4] < WATER)[..., None]
-    ground, cliff, sea = (np.array(c, float) for c in look["colours"])
-    shade = np.clip(0.95 - 0.3 * (dx + dz)[::4, ::4], 0.55, 1.35)[..., None]
-    picture = np.clip(np.where(wet, sea, (ground * (1 - rock) + cliff * rock) * shade), 0, 255)
-    preview = np.concatenate([picture[..., ::-1], np.full((256, 256, 1), 255)], -1).astype(np.uint8)
-
-    env = lambda layer: text(f"/env/{layer[0]}.dds") + floats(layer[1])
-    nothing = text("") + floats(4)
-    data = [
-        b"Map\x1a", struct.pack("<iIi", 2, 0xBEEFFEED, 2), floats(SIZE, SIZE), struct.pack("<ih", 0, 0)]
-    blob = lambda b: struct.pack("<i", len(b)) + b
-    samples = np.clip(np.rint(height * 128), 0, 65535).astype("<u2")
-    data += [blob(dds(256, 256, preview.tobytes())), struct.pack("<iii", 56, SIZE, SIZE), floats(1 / 128), samples.tobytes(), b"\0",
-             text("TTerrain"), text("/textures/environment/blackbackground.dds"), text(look["sky"]),
-             struct.pack("<i", 1), text("<default>"), text("/textures/environment/defaultenvcube.dds"), floats(*look["light"]),
-             b"\1", floats(WATER, 15, ABYSS), floats(*look["water"]), text(look["sky"]), text(look["ramp"]), floats(0.08, 0.009, 0.06, 0.5)]
-    for move, name in (((0, 0.01), "waves"), ((-0.0866, 0.05), "waves"), ((0.0013, 0.0149), "waves001"), ((0.0049, 0.0049), "waves001")):
-        data += [floats(*move), text(f"/textures/engine/{name}.dds")]
-    data += [struct.pack("<i", 0), struct.pack("<6I", 24, 0xFF478CB5, 0xFF707070, 0xFF8CC9E0, 0xFF75636B, 0xFFCECEB0)]
-    data += [env(layer) for layer in look["albedo"]] + [nothing] * 4 + [env(look["upper"])]
-    data += [env(layer) for layer in look["normal"]] + [nothing] * 4
-    data += [struct.pack("<ii", 0, 0), struct.pack("<ii", 0, 0), struct.pack("<ii", SIZE, SIZE), struct.pack("<i", 1),
-             blob(dds(SIZE, SIZE, normals, b"DXT5")), blob(dds(512, 512, mask.tobytes())), blob(dds(512, 512, b"\0" * (512 * 512 * 4))),
-             struct.pack("<i", 1), blob(dds(512, 512, water, b"DXT5")), b"\0" * (3 * 512 * 512),
-             bytes([look["terrain"]]) * (SIZE * SIZE), props(rng, look, height, slope, open_ground)]
-    return b"".join(data), height
-
-
-def check(number, act, height):
-    """Stops if a place can't be reached by land, or isn't level enough to build on."""
-    walkable = (slope_of(height) <= STEEPEST) & (height[:-1, :-1] > WATER - 0.2)
-    # Room for something five wide.
-    wide = blur(walkable.astype(float), 2) > 0.999
-    found, mass, hydro = places(act)
-    for index in range(len(act["sectors"])):
-        names = [n for n in found if n.startswith(f"S{index + 1}_")]
-        x, z = found[f"S{index + 1}_P1"]
-        seen = np.zeros_like(wide)
-        left, top = (index % 2) * SECTOR, (index // 2) * SECTOR
-        inside = np.zeros_like(wide)
-        inside[top:top + SECTOR, left:left + SECTOR] = True
-        front = np.zeros_like(wide)
-        front[int(z), int(x)] = True
-        while front.any():
-            seen |= front
-            grown = front.copy()
-            grown[1:] |= front[:-1]
-            grown[:-1] |= front[1:]
-            grown[:, 1:] |= front[:, :-1]
-            grown[:, :-1] |= front[:, 1:]
-            front = grown & wide & inside & ~seen
-        for name in names:
-            px, pz = found[name]
-            if not seen[int(pz), int(px)]:
-                sys.exit(f"act {number}: {name} can't be reached by land. Change the sector's shape or the seed.")
-    for x, z in mass + hydro:
-        patch = height[int(z) - 2:int(z) + 4, int(x) - 2:int(x) + 4]
-        if patch.max() - patch.min() > 1.5 or patch.min() < WATER + 0.5:
-            sys.exit(f"act {number}: the ground at {x}, {z} is too rough for a mass point")
+    steep = smooth(0.4, 1.0, slope_of(height)[::4, ::4])[..., None]
+    wet = (height[:SIZE:4, :SIZE:4] < water)[..., None]
+    ground, cliff, sea = (np.array(c, float) for c in ACTS[act]["colours"])
+    shade = np.clip(0.95 - 0.35 * (dx + dz)[::4, ::4], 0.5, 1.4)[..., None]
+    picture = np.clip(np.where(wet, sea, (ground * (1 - steep) + cliff * steep) * shade), 0, 255)
+    whole["preview"] = scmap.dds(256, 256, np.concatenate([picture[..., ::-1], np.full((256, 256, 1), 255)], -1).astype(np.uint8).tobytes())
+    return whole, textures
 
 
 # ---- the Lua files -----------------------------------------------------------------------------
 
-def save_file(act, height):
-    found, mass, hydro = places(act)
+def file_of(act):
+    return f"requiem_act{act}"
+
+
+def folder_of(act):
+    return f"{file_of(act)}.v0002"
+
+
+def markers(found):
+    """Everything with a position, by name, in the map's coordinates."""
+    named = {}
+    for index, here in enumerate(found):
+        left, top = corner(index)
+
+        def put(name, p):
+            named[f"S{index + 1}_{name}"] = (int(p[0]) + left + 0.5, int(p[1]) + top + 0.5)
+        for kind in ("P", "E"):
+            for i, p in enumerate(here[kind], 1):
+                put(f"{kind}{i}", p)
+                for k, (dx, dz) in enumerate(BASE_MASS, 1):
+                    put(f"{kind}{i}_M{k}", (p[0] + dx, p[1] + dz))
+                put(f"{kind}{i}_H", (p[0] + BASE_HYDRO[0], p[1] + BASE_HYDRO[1]))
+        for kind in ("Zone", "F", "X", "Y"):
+            for i, p in enumerate(here[kind], 1):
+                put(f"{kind}{i}", p)
+    for i in range(PLAYERS):
+        named[f"ARMY_{i + 1}"] = named[f"S1_P{i + 1}"]
+    return named
+
+
+def save_file(named, height):
     lines = ["-- Made by dev/maps.py.", "Scenario = {", "    next_area_id = '1',", "    Props = {},", "    Areas = {},", "    MasterChain = {",
              "        ['_MASTERCHAIN_'] = {", "            Markers = {"]
-
-    def marker(name, kind, prop, x, z, extra=""):
-        y = height[int(z), int(x)]
-        lines.append(f"                ['{name}'] = {{ {extra}['type'] = STRING('{kind}'), ['prop'] = STRING('/env/common/props/markers/{prop}_prop.bp'), "
-                     f"['color'] = STRING('ff808080'), ['orientation'] = VECTOR3(0, 0, 0), ['position'] = VECTOR3({x:g}, {y:.3f}, {z:g}) }},")
-    for name, (x, z) in found.items():
-        marker(name, "Blank Marker", "M_Blank", x, z)
-    resource = "['size'] = FLOAT({}), ['resource'] = BOOLEAN(true), ['amount'] = FLOAT(100), "
-    for i, (x, z) in enumerate(mass):
-        marker(f"Mass {i + 1}", "Mass", "M_Mass", x, z, resource.format(1))
-    for i, (x, z) in enumerate(hydro):
-        marker(f"Hydrocarbon {i + 1}", "Hydrocarbon", "M_Hydrocarbon", x, z, resource.format(3))
+    for name, (x, z) in named.items():
+        lines.append(f"                ['{name}'] = {{ ['type'] = STRING('Blank Marker'), ['prop'] = STRING('/env/common/props/markers/M_Blank_prop.bp'), "
+                     f"['color'] = STRING('ff808080'), ['orientation'] = VECTOR3(0, 0, 0), ['position'] = VECTOR3({x:g}, {height[int(z), int(x)]:.3f}, {z:g}) }},")
     lines += ["            },", "        },", "    },", "    Chains = {},", "    next_queue_id = '1',", "    Orders = {},", "    next_platoon_id = '1',",
               "    Platoons = { next_platoon_builder_id = '0', Builders = {} },", "    next_army_id = '1',", "    next_group_id = '1',",
               "    next_unit_id = '1',", "    Armies = {"]
@@ -452,25 +418,26 @@ def save_file(act, height):
     return "\n".join(lines + ["    },", "}", ""])
 
 
-def scenario_file(number, act, name, folder):
-    armies = "".join(f"'ARMY_{i + 1}', " for i in range(PLAYERS)).rstrip(", ")
+def scenario_file(act):
+    armies = ", ".join(f"'ARMY_{i + 1}'" for i in range(PLAYERS))
     enemies = " ".join(f"REQUIEM_{i + 1}" for i in range(PLAYERS))
+    name, folder = file_of(act), folder_of(act)
     return f"""-- Made by dev/maps.py.
 version = 3
 ScenarioInfo = {{
-    name = "{act['name']}",
-    description = "Act {number} of the Requiem mod, for one to eight players against as many opponents. Turn the mod on in the lobby, and leave the slots nobody plays empty.",
+    name = "Requiem act {act}: {ACTS[act]['name']}",
+    description = "Act {act} of the Requiem mod, for one to eight players against as many opponents. Turn the mod on in the lobby, and leave the slots nobody plays empty. Land by the Neroxis Map Generator.",
     type = 'skirmish',
     starts = true,
     preview = '',
-    map_version = 1,
+    map_version = 2,
     size = {{{SIZE}, {SIZE}}},
     map = '/maps/{folder}/{name}.scmap',
     save = '/maps/{folder}/{name}_save.lua',
     script = '/maps/{folder}/{name}_script.lua',
     norushradius = 0,
     -- What tells the mod to start a run here (hook/lua/simInit.lua).
-    requiem = {{ act = {number} }},
+    requiem = {{ act = {act} }},
     Configurations = {{
         ['standard'] = {{
             teams = {{
@@ -507,42 +474,90 @@ end
 """
 
 
-def same(path, content):
-    """Whether a file is what we'd write. Another processor or numpy may round a few texture bytes
-    of a .scmap differently, which isn't worth a new file."""
-    if not path.exists() or path.stat().st_size != len(content):
-        return False
-    old = path.read_bytes()
-    if path.suffix != ".scmap" or old == content:
-        return old == content
-    return np.count_nonzero(np.frombuffer(old, np.uint8) != np.frombuffer(content, np.uint8)) < len(content) / 10000
+# ---- all of it ---------------------------------------------------------------------------------
+
+def make(tools, act):
+    lands, found = [], []
+    for style, mirror, props, seed in ACTS[act]["sectors"]:
+        for attempt in range(40):
+            land = generate(tools, ACTS[act]["biome"], style, mirror, props, seed + attempt)
+            try:
+                found.append(lay_out(land, mirror))
+            except NoRoom as problem:
+                print(f"  {style.lower()} {seed + attempt}: {problem}")
+                continue
+            lands.append(land)
+            print(f"act {act}, sector {len(lands)}: {style.lower()} {seed + attempt}, {len(found[-1]['X'])} mass points further out")
+            break
+        else:
+            sys.exit(f"act {act}: none of 40 maps of {style} had room for {PLAYERS} players")
+    whole, textures = assemble(act, lands, found)
+    named, name = markers(found), file_of(act)
+    folder = MAPS / folder_of(act)
+    files = {f"{name}.scmap": scmap.write(whole), f"{name}_save.lua": save_file(named, whole["height"]).encode(),
+             f"{name}_scenario.lua": scenario_file(act).encode(), f"{name}_script.lua": SCRIPT.encode(), **textures}
+    for file, content in files.items():
+        (folder / file).parent.mkdir(parents=True, exist_ok=True)
+        (folder / file).write_bytes(content)
+    print(f"{folder.name}: {sum(map(len, files.values())) / 1e6:.1f} MB, {len(whole['props'])} props, {len(whole['decals'])} decals")
+
+
+def check(act):
+    """What the mod needs of a map, looked up in the files that are there. Returns what's wrong."""
+    name, folder = file_of(act), MAPS / folder_of(act)
+    land = scmap.read(folder / f"{name}.scmap")
+    height, water = land["height"], land["water_levels"][0]
+    save = (folder / f"{name}_save.lua").read_text(encoding="utf-8")
+    named = {n: (float(x), float(z)) for n, x, z in re.findall(r"\['(\w+)'\] = \{ \['type'\].*?VECTOR3\(([\d.]+), [\d.]+, ([\d.]+)\) \}", save)}
+    walk = walkable(height, water)
+    problems = []
+    for index in range(4):
+        left, top = corner(index)
+        here = {n[3:]: p for n, p in named.items() if n.startswith(f"S{index + 1}_")}
+        wanted = {f"{kind}{i}{part}" for kind in "PE" for i in range(1, PLAYERS + 1) for part in ("", "_H", *(f"_M{k}" for k in range(1, 7)))}
+        missing = (wanted | {"Zone1", "Zone2", "F1", "F2"}) - set(here)
+        if missing:
+            problems.append(f"sector {index + 1} has no {sorted(missing)}")
+            continue
+        for place, (x, z) in here.items():
+            if not (left < x < left + SECTOR and top < z < top + SECTOR):
+                problems.append(f"S{index + 1}_{place} isn't in its sector")
+            if re.search(r"_M|_H|^X|^Y", place):
+                reach = 4 if re.search(r"_H|^Y", place) else 2
+                patch = height[int(z) - reach:int(z) + reach + 2, int(x) - reach:int(x) + reach + 2]
+                if patch.max() - patch.min() > 1 or patch.min() < water + 0.3:
+                    problems.append(f"the ground at S{index + 1}_{place} is too rough to build on")
+        for first in (0, GROUP):
+            for count in range(1, PLAYERS + 1):
+                order = [(first + i) % PLAYERS + 1 for i in range(count)]
+                used = [(here[f"{kind}{i}"][0] - left, here[f"{kind}{i}"][1] - top) for i in order for kind in "PE"]
+                x0, z0, x1, z1 = (int(v) for v in area_of(used, None))
+                view = walk[top + z0 + 4:top + z1 - 4, left + x0 + 4:left + x1 - 4]
+                reach = ndimage.label(view)[0]
+                zone = here[f"Zone{first // GROUP + 1}"]
+                if len({reach[int(z) - z0 - 4, int(x) - x0 - 4] for x, z in [*used, (zone[0] - left, zone[1] - top)]} | {0}) != 2:
+                    problems.append(f"sector {index + 1}: {count} players from place {first + 1} can't reach each other")
+    return problems
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--check", action="store_true", help="write nothing, and fail if a file would change")
+    parser.add_argument("--neroxis", help="the generator's .jar, version 1.23.0")
+    parser.add_argument("--java", default="java", help="Java 25 or newer, which the generator needs")
     parser.add_argument("--act", type=int, choices=ACTS, help="only this one")
-    args = parser.parse_args()
-    changed = []
-    for number, act in ACTS.items():
-        if args.act not in (None, number):
-            continue
-        name = f"requiem_act{number}"
-        folder = f"{name}.v0001"
-        scmap, height = build(number, act)
-        check(number, act, height)
-        files = {f"{name}.scmap": scmap, f"{name}_save.lua": save_file(act, height).encode(),
-                 f"{name}_scenario.lua": scenario_file(number, act, name, folder).encode(), f"{name}_script.lua": SCRIPT.encode()}
-        for file, content in files.items():
-            path = MAPS / folder / file
-            if not same(path, content):
-                changed.append(f"{folder}/{file}")
-                if not args.check:
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_bytes(content)
-        print(f"{folder}: {len(scmap) / 1e6:.1f} MB")
-    if args.check and changed:
-        sys.exit("Not what dev/maps.py makes: " + ", ".join(changed))
+    parser.add_argument("--check", action="store_true", help="write nothing, and fail if a map isn't what the mod needs")
+    tools = parser.parse_args()
+    if not tools.check and not tools.neroxis:
+        parser.error("name the generator with --neroxis, or use --check")
+    problems = []
+    for act in ACTS if tools.act is None else [tools.act]:
+        if not tools.check:
+            make(tools, act)
+        found = check(act)
+        problems += [f"act {act}: {problem}" for problem in found]
+        print(f"act {act}: {'all well' if not found else f'{len(found)} problems'}")
+    if problems:
+        sys.exit("\n".join(problems[:20]))
 
 
 if __name__ == "__main__":

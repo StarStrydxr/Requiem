@@ -10,6 +10,7 @@ It can't show that the game does what we expect of it. tests/engine.py does that
 """
 import argparse
 import re
+import struct
 import sys
 import unittest
 from pathlib import Path
@@ -34,7 +35,7 @@ BANNED = {
 }
 
 # What each part of a base costs. test_fa checks these against FAF's blueprints.
-MASS = {"mex": 36, "power": 75, "landFactory": 240, "airFactory": 210, "engineer": 52,
+MASS = {"mex": 36, "hydro": 160, "power": 75, "landFactory": 240, "airFactory": 210, "engineer": 52,
         "pointDefence": 250, "antiAir": 150, "radar": 80, "massStorage": 200, "energyStorage": 250}
 
 # The slots and prerequisites the tests of the commander's rules need, as in FAF's blueprints.
@@ -123,7 +124,7 @@ class CommanderRules(unittest.TestCase):
 
     def start(self, first="uel0001", second="uel0001"):
         """A run with a commander for each of two players."""
-        self.commander.StartRun()
+        self.commander.StartRun(3)
         for army, unit in ((1, first), (2, second)):
             self.commander.Enlist(army, unit, self.enhancements[unit])
 
@@ -185,6 +186,14 @@ class CommanderRules(unittest.TestCase):
         self.assertEqual(self.commander.GiveRasFragment(1), 3)
         self.assertEqual(self.starts(), ["ResourceAllocation"])
         self.assertEqual(self.commander.GiveRasFragment(1), 3, "a fourth does nothing")
+
+    def test_a_longer_run_takes_more_fragments(self):
+        self.commander.StartRun(5)
+        self.commander.Enlist(1, "uel0001", self.enhancements["uel0001"])
+        for have in range(1, 6):
+            self.assertEqual(self.starts(), [])
+            self.assertEqual(self.commander.GiveRasFragment(1), have)
+        self.assertEqual(self.starts(), ["ResourceAllocation"])
 
     def test_the_newer_item_takes_a_shared_slot(self):
         self.commander.GiveItem(1, "DamageStabilization")
@@ -251,7 +260,7 @@ class CommanderRules(unittest.TestCase):
 class Hooks(unittest.TestCase):
     def test_a_locked_upgrade_fails_as_faf_fails_a_restricted_one(self):
         lua, commander = load("modules/sim/Commander.lua")
-        commander.StartRun()
+        commander.StartRun(3)
         commander.Enlist(1, "uel0001", lua.eval(ENHANCEMENTS)["uel0001"])
         commander.GiveBlueprint(1, "Shield")
         lua.execute("Began, Failed = {}, {}")
@@ -353,6 +362,17 @@ def entries(path, name):
     return list(load(f"data/{path}.lua")[1][name].values())
 
 
+def styles():
+    """Every style of opponent, the ones only one faction has included."""
+    own = load("data/opponents.lua")[1].OwnStyles
+    return entries("opponents", "Styles") + [style for each in own.values() for style in each.values()]
+
+
+def our_units():
+    """The ids of the units this mod adds."""
+    return sorted(folder.name for folder in (MOD / "units").iterdir())
+
+
 class Content(unittest.TestCase):
     def setUp(self):
         self.tech = entries("tech", "Technologies")
@@ -396,15 +416,16 @@ class Content(unittest.TestCase):
                 if relic.better:
                     self.assertEqual(bool(relic.better[how]), bool(relic[how]), relic.id)
 
-    def test_every_enemy_exists_for_all_four_factions(self):
+    def test_every_enemy_exists_for_every_faction(self):
         for kind, ids in self.units.items():
-            self.assertEqual(len(list(ids)), 4, kind)
+            self.assertEqual(len(list(ids)), len(entries("enemies", "Factions")), kind)
         items = {None, *(relic.id for relic in self.relics if relic.item)}
-        used = {send[1] for style in entries("opponents", "Styles") for act in style.sends.values() for send in act.values()}
+        used = {send[1] for style in styles() for act in style.sends.values() for send in act.values()}
         for fight in self.fights:
             used |= {part[1] for part in fight.base.values()}
             if fight.target:
-                used |= {fight.target.unit, *(guard[1] for guard in fight.target.guards.values())}
+                guards = [fight.target.guards] if fight.target.guards else fight.target.guardsIn.values()
+                used |= {fight.target.unit, *(guard[1] for each in guards for guard in each.values())}
                 self.assertIn(fight.target.upgrade, items)
         for kind in used:
             self.assertIsNotNone(self.units[kind], kind)
@@ -419,19 +440,23 @@ class Content(unittest.TestCase):
         self.assertEqual({fight.goal for fight in self.fights}, set(needs))
 
     def test_targets_have_a_health_for_the_acts_they_are_in(self):
-        bosses = entries("sectors", "Bosses")
-        self.assertEqual(len(bosses), 3)
+        acts = load("data/route.lua")[1].MostActs
+        *bosses, last = entries("sectors", "Bosses")
+        self.assertEqual(len(bosses), acts - 1, "one for every act that can come before the last")
         for act, boss in enumerate(bosses, 1):
             self.assertGreater(boss.target.health[act], 0)
-        for fight in entries("sectors", "Fights") + entries("sectors", "Elites"):
+        for fight in [last, *entries("sectors", "Fights"), *entries("sectors", "Elites")]:
             if fight.target:
-                self.assertEqual(len(list(fight.target.health)), 3, fight.id)
+                self.assertEqual(len(list(fight.target.health)), acts, fight.id)
+        self.assertEqual(len(list(last.target.guardsIn)), acts)
 
     def test_styles_send_something_in_every_act(self):
-        for style in entries("opponents", "Styles"):
+        for style in styles():
             self.assertEqual(len(list(style.sends)), 3, style.id)
+        self.assertLessEqual(set(load("data/opponents.lua")[1].OwnStyles), set(entries("enemies", "Factions")))
         waves = [wave.mass for wave in entries("opponents", "Waves")]
         self.assertEqual(waves, sorted(waves))
+        self.assertEqual(len(waves), load("data/route.lua")[1].MostActs)
 
     def test_no_event_gives_a_fragment(self):
         kinds = {None, "tech", "relic", "module", "blueprint"}
@@ -442,7 +467,7 @@ class Content(unittest.TestCase):
 
     def test_every_event_can_be_left_for_nothing(self):
         for event in self.events:
-            self.assertTrue(any((option.rq or 0) >= 0 for option in event.options.values()), event.id)
+            self.assertTrue(any((option.coins or 0) >= 0 for option in event.options.values()), event.id)
 
 
 class Waves(unittest.TestCase):
@@ -464,6 +489,58 @@ class Waves(unittest.TestCase):
     def test_a_wave_is_never_empty_or_endless(self):
         self.assertEqual(self.wave(1, 5), ["scout"])
         self.assertEqual(len(self.wave(1, 1e6)), 24)
+
+
+class Opponents(unittest.TestCase):
+    """Who an opponent turns out to be."""
+
+    def settled(self, seeds, only=None):
+        lua, enemies = load("modules/sim/Enemies.lua")
+        lua.execute("""
+            function SetArmyColor() end
+            function SetIgnoreArmyUnitCap() end
+            function SetAlliance() end
+            local unit = { SetCapturable = function() end }
+            ArmyBrains = { { Name = 'REQUIEM_1', Army = 1, CreateUnitNearSpot = function(self, id) table.insert(Placed, id) return unit end } }
+        """)
+        enemies.StartRun()
+        enemies.FightOnly(only)
+        found = []
+        for seed in range(1, seeds + 1):
+            lua.execute("Placed = {}")
+            lua.eval("import")("/mods/requiem/modules/sim/Random.lua").Seed(seed)
+            enemies.Settle(1, lua.eval("{ 10, 10 }"), lua.eval("{ 90, 90 }"), lua.eval("{ { 'factory', 1 }, { 'tank', 1 } }"))
+            opponent = enemies.Active()[1]
+            found.append((opponent.Faction, opponent.Style.name, tuple(lua.eval("Placed").values())))
+        return found
+
+    def test_every_faction_comes_with_its_own_units_and_styles(self):
+        names = entries("enemies", "Factions")
+        units = load("data/enemies.lua")[1].Units
+        own = load("data/opponents.lua")[1].OwnStyles
+        found = self.settled(300)
+        for number, name in enumerate(names, 1):
+            theirs = [one for one in found if one[0] == number]
+            self.assertGreater(len(theirs), 300 / len(names) / 2, name)
+            self.assertEqual({one[2] for one in theirs}, {(units.factory[number], units.tank[number])})
+            expected = own[name].values() if own[name] else entries("opponents", "Styles")
+            self.assertEqual({one[1] for one in theirs}, {style.name for style in expected}, name)
+
+    def test_one_faction_can_be_chosen(self):
+        self.assertEqual({one[0] for one in self.settled(20, only=5)}, {5})
+
+    def test_the_lobby_offers_every_faction(self):
+        _, enemies = load("modules/sim/Enemies.lua")
+        options = {option.key: option for option in load("lua/AI/LobbyOptions/lobbyoptions.lua")[1].AIOpts.values()}
+        first, *keys = [value.key for value in options["RequiemEnemy"]["values"].values()]
+        self.assertEqual(first, "random")
+        self.assertEqual(keys, entries("enemies", "Factions"))
+        for number, key in enumerate(keys, 1):
+            self.assertTrue(enemies.FightOnlyNamed(key))
+            self.assertEqual(enemies.FightsOnly(), number)
+        for key in ("random", None):
+            self.assertFalse(enemies.FightOnlyNamed(key))
+            self.assertIsNone(enemies.FightsOnly())
 
 
 class Screens(unittest.TestCase):
@@ -496,13 +573,14 @@ class Screens(unittest.TestCase):
         self.assertFalse(self.screens.Pick(1, first, 1), "a second click on the old one")
 
 
-class World(unittest.TestCase):
-    """The parts that share a run: money, goods, the merchant, the route, events and saving."""
+class Shared(unittest.TestCase):
+    """The parts that share a run, with a stand-in for the game around them."""
 
     def setUp(self):
         self.lua = game()
         self.lua.execute("""
-            ArmyBrains = { { Nickname = 'One' }, { Nickname = 'Two' } }
+            local function faction() return 1 end
+            ArmyBrains = { { Nickname = 'One', GetFactionIndex = faction }, { Nickname = 'Two', GetFactionIndex = faction } }
             -- Sets of units, which can be added, multiplied and subtracted.
             local set = {}
             local function same() return set end
@@ -512,14 +590,20 @@ class World(unittest.TestCase):
             framework.AddRestriction = function() end
             framework.RemoveRestriction = function() end
         """)
+        self.data = self.lua.eval("import")("/mods/requiem/data/route.lua")
         self.at("Random").Seed(7)
         self.reset()
 
     def at(self, name):
         return self.lua.eval("import")(f"/mods/requiem/modules/sim/{name}.lua")
 
-    def reset(self, act=1):
-        self.at("Commander").StartRun()
+    def reset(self, act=1, length=5, acts=3, campaign=False):
+        self.at("Record").StartRun(self.armies())
+        self.at("Burdens").StartRun()
+        self.at("Expedition").StartRun()
+        self.at("Story").StartRun(self.lua.eval("{}"))
+        self.at("Route").StartRun(length, acts, campaign)
+        self.at("Commander").StartRun(self.at("Route").FragmentsForRas())
         self.at("Screens").StartRun()
         self.at("Events").StartRun()
         self.at("Tech").StartAct(act)
@@ -539,6 +623,41 @@ class World(unittest.TestCase):
 
     def names(self, army):
         return [choice.Name for choice in self.at("Screens").Describe(army).Choices.values()]
+
+    def show_route(self, army):
+        self.at("Screens").Show(army, self.at("Route").Screen(army, "Where next?", self.lua.eval("{}")))
+
+    def through_a_profile(self, thing):
+        """A copy, as the interface and a player's profile would make one."""
+        copy = self.lua.eval("function(copy, t) if type(t) ~= 'table' then return t end "
+                             "local new = {} for k, v in pairs(t) do new[k] = copy(copy, v) end return new end")
+        return copy(copy, thing)
+
+    def saved(self, done=False, mode="roguelike", difficulty="normal", **shape):
+        """A run with a bit of everything, packed, and as it comes back."""
+        self.reset(**shape)
+        self.at("Tech").Give(1, "air")
+        self.at("Relics").Give(1, "gun")
+        self.at("Relics").Give(2, "plating")
+        self.at("Relics").Improve(2, "plating")
+        self.at("Modules").Give(1, "second_factory")
+        self.at("Commander").GiveRasFragment(1)
+        self.at("Wallet").Set(1, 123)
+        self.at("Route").GoTo(3, 1 if mode == "campaign" else 2)
+        run = self.lua.table_from({"Act": 1, "From": 1, "Mode": mode, "Difficulty": difficulty})
+        return self.through_a_profile(self.at("Save").Pack(run, self.armies(), done))
+
+    def unpack(self, saved, armies=None, act=1):
+        """What Run.lua does with a saved run. Returns why it's refused, or None."""
+        shape = self.at("Save").ShapeOf(saved)
+        if not shape:
+            return "it can't be read"
+        self.reset(act, *shape, saved.Mode == "campaign")
+        return self.at("Save").Unpack(act, armies or self.armies(), saved)
+
+
+class World(Shared):
+    """Money, goods, the merchant, the route, events and saving."""
 
     def test_money(self):
         wallet = self.at("Wallet")
@@ -574,30 +693,48 @@ class World(unittest.TestCase):
     def test_the_merchant(self):
         wallet, shop = self.at("Wallet"), self.at("Shop")
         wallet.Set(1, 400)
-        self.at("Screens").Show(1, shop.Screen(1, self.armies()))
+        self.at("Screens").Show(1, shop.Screen(1, "The merchant", self.armies()))
         choices = list(self.at("Screens").Describe(1).Choices.values())
-        self.assertEqual([choice.Name for choice in choices if choice.Button], ["New stock: 20 RQ", "Give Two 25 RQ", "Leave"])
+        self.assertEqual([choice.Name for choice in choices if choice.Button], ["New stock: 20 CC", "Give Two 25 CC", "Leave"])
         self.assertTrue(self.pick(1, 1))
         self.assertEqual(wallet.Of(1), 400 - choices[0].Price)
         self.assertFalse(self.pick(1, 1), "it's sold")
-        self.assertTrue(self.pick(1, self.names(1).index("New stock: 20 RQ") + 1))
-        self.assertIn("New stock: 30 RQ", self.names(1))
-        self.assertTrue(self.pick(1, self.names(1).index("Give Two 25 RQ") + 1))
+        self.assertTrue(self.pick(1, self.names(1).index("New stock: 20 CC") + 1))
+        self.assertIn("New stock: 30 CC", self.names(1))
+        self.assertTrue(self.pick(1, self.names(1).index("Give Two 25 CC") + 1))
         self.assertEqual(wallet.Of(2), 25)
         wallet.Set(1, 0)
-        self.at("Screens").Show(1, shop.Screen(1, self.armies()))
+        self.at("Screens").Show(1, shop.Screen(1, "The merchant", self.armies()))
         self.assertFalse(self.pick(1, 1), "not without money")
         self.assertTrue(self.pick(1, len(self.names(1))))
         self.assertIsNone(self.at("Screens").Describe(1))
 
-    def die(self, difficulty, rq=101, relics=("plating", "gun")):
-        """A player with these dies. Returns their RQ, relics and starting upgrades afterwards."""
+    def test_supplies(self):
+        """They're the same until the next stop, however often a player looks at them."""
+        wallet, shop, screens = self.at("Wallet"), self.at("Shop"), self.at("Screens")
+        wallet.Set(1, 400)
+        visit = shop.NewVisit(1, "supplies")
+        open_ = self.lua.eval("function(shop, visit) return shop.Supplies(1, 'Supplies', visit, function() return { Title = 'the route', Choices = {} } end) end")
+        screens.Show(1, open_(shop, visit))
+        offered = list(screens.Describe(1).Choices.values())
+        self.assertEqual([choice.Tag for choice in offered], ["Technology", "Technology", "Base module", None])
+        self.assertTrue(self.pick(1, 3))
+        self.assertEqual(wallet.Of(1), 400 - offered[2].Price)
+        self.assertEqual(len(list(self.at("Modules").OwnedBy(1))), 1)
+        self.assertTrue(self.pick(1, 4))
+        self.assertEqual(screens.Describe(1).Title, "the route")
+        screens.Show(1, open_(shop, visit))
+        self.assertEqual(self.names(1), [choice.Name for choice in offered])
+        self.assertFalse(self.pick(1, 3), "it's sold")
+
+    def die(self, difficulty, coins=101, relics=("plating", "gun")):
+        """A player with these dies. Returns their coins, relics and starting upgrades afterwards."""
         self.reset()
-        self.at("Wallet").Set(1, rq)
+        self.at("Wallet").Set(1, coins)
         self.at("Wallet").Set(2, 40)
         for relic in relics:
             self.at("Relics").Give(1, relic)
-        self.at("Screens").Show(1, self.at("Deaths").Screen(1, difficulty))
+        self.at("Screens").Show(1, self.at("Deaths").Screen(1, difficulty, "Dead"))
         self.assertEqual(self.names(1), ["Continue"])
         self.assertTrue(self.pick(1, 1))
         self.assertEqual(self.at("Wallet").Of(2), 40, "it's the player's own loss")
@@ -611,7 +748,7 @@ class World(unittest.TestCase):
 
     def test_a_death_without_anything_to_lose(self):
         for difficulty in ("easy", "normal", "hard"):
-            self.assertEqual(self.die(difficulty, rq=0, relics=()), (0, [], []))
+            self.assertEqual(self.die(difficulty, coins=0, relics=()), (0, [], []))
 
     def test_an_improved_relic_is_lost_whole(self):
         self.reset()
@@ -626,7 +763,7 @@ class World(unittest.TestCase):
     def test_every_difficulty_says_what_a_death_costs(self):
         deaths = load("data/route.lua")[1].Deaths
         self.assertEqual(set(deaths), set(load("data/opponents.lua")[1].Strength.difficulty))
-        costs = [(deaths[name].rq, deaths[name].relics) for name in ("easy", "normal", "hard")]
+        costs = [(deaths[name].coins, deaths[name].relics) for name in ("easy", "normal", "hard")]
         self.assertEqual(costs[0], (0, 0), "on easy it's the rewards alone")
         for lower, higher in zip(costs, costs[1:]):
             self.assertTrue(higher[0] >= lower[0] and higher[1] >= lower[1] and higher != lower)
@@ -635,7 +772,7 @@ class World(unittest.TestCase):
         self.at("Relics").Give(1, "plating")
         self.at("Modules").Give(1, "t2_mex")
         for expected in (["Thick plating", "T2 extractor", "Leave"], ["T2 extractor", "Leave"], ["Leave"]):
-            self.at("Screens").Show(1, self.at("Workshop").Screen(1))
+            self.at("Screens").Show(1, self.at("Workshop").Screen(1, "The workshop"))
             self.assertEqual(self.names(1), expected)
             self.assertTrue(self.pick(1, 1))
         self.assertTrue(self.at("Relics").IsImproved(1, "plating"))
@@ -651,7 +788,7 @@ class World(unittest.TestCase):
                 self.assertTrue(self.pick(1, number), (event.id, number))
                 self.assertAlmostEqual(events.PressureNow(), option.pressure or 0)
                 if not option.gamble:
-                    self.assertEqual(self.at("Wallet").Of(1), 100 + (option.rq or 0), (event.id, number))
+                    self.assertEqual(self.at("Wallet").Of(1), 100 + (option.coins or 0), (event.id, number))
                 given = {"tech": "Tech", "relic": "Relics", "module": "Modules"}.get(option.give)
                 if given:
                     self.assertEqual(len(list(self.at(given).OwnedBy(1))), 1, event.id)
@@ -660,36 +797,76 @@ class World(unittest.TestCase):
         self.assertEqual(events.PressureNow(), 0, "it counts for one fight")
 
     def test_every_route_reaches_the_boss(self):
-        data = load("data/route.lua")[1]
         route = self.at("Route")
-        stops = list(data.Stops.values())
-        self.assertEqual(len(list(data.SectorOfStop)), len(stops))
-        for act in (1, 2, 3):
-            route.StartAct(act)
-            reached = {1}
-            for stop, places in enumerate(stops, 1):
-                self.assertEqual(reached, set(places), f"every place at stop {stop} can be reached")
-                following = set()
-                for place in reached:
-                    route.GoTo(stop, place)
-                    fights = route.KindHere() in ("fight", "elite", "boss")
-                    self.assertEqual(bool(route.FightHere()), fights)
-                    self.assertFalse(fights and stop == 4, "stop 3 has its sector")
-                    following |= set(places[place].to.values())
-                reached = following
-            self.assertEqual(route.KindHere(), "boss")
-            self.assertTrue(route.AtEnd())
+        for length, stops in self.data.Routes.items():
+            stops = list(stops.values())
+            self.assertEqual(len(stops), length)
+            self.assertIsNotNone(self.data.Routes[self.data.DefaultLength])
+            for act in range(1, self.data.MostActs + 1):
+                self.reset(act, length, self.data.MostActs)
+                reached, parts = {1}, []
+                for stop, places in enumerate(stops, 1):
+                    self.assertEqual(reached, set(places), f"every place at stop {stop} of {length} can be reached")
+                    following = set()
+                    for place in reached:
+                        route.GoTo(stop, place)
+                        fights = route.KindHere() in ("fight", "elite", "boss")
+                        self.assertEqual(bool(route.FightHere()), fights)
+                        if fights:
+                            part = route.PartHere()
+                            parts.append((stop, part.Sector, part.Group))
+                        following |= set(places[place].to.values())
+                    reached = following
+                self.assertEqual(route.KindHere(), "boss")
+                self.assertTrue(route.AtEnd())
+                self.assertEqual(len({part[1:] for part in parts}), len({part[0] for part in parts}), "every fight is somewhere else")
+                known = {(part.Sector, part.Group) for part in route.Parts(self.data.StopsOf(length)).values()}
+                self.assertLessEqual({part[1:] for part in parts}, known, "and has its deposits")
+
+    def test_the_last_act_has_the_last_boss(self):
+        bosses = [boss.id for boss in entries("sectors", "Bosses")]
+        for acts in range(1, self.data.MostActs + 1):
+            found = []
+            for act in range(1, acts + 1):
+                self.reset(act, 5, acts)
+                self.at("Route").GoTo(5, 1)
+                found.append(self.at("Route").FightHere().id)
+            self.assertEqual(found, bosses[:acts - 1] + bosses[-1:])
+
+    def test_ras_is_as_hard_to_get_in_a_longer_run(self):
+        route = self.at("Route")
+        for length, stops in self.data.Routes.items():
+            elites = sum(any(place.kind == "elite" for place in places.values()) for places in stops.values())
+            for acts in range(1, self.data.MostActs + 1):
+                route.StartRun(length, acts)
+                self.assertGreaterEqual(route.FragmentsForRas(), max(3, elites * acts / 2))
+
+    def test_the_lobby_offers_the_routes_there_are(self):
+        options = {option.key: option for option in load("lua/AI/LobbyOptions/lobbyoptions.lua")[1].AIOpts.values()}
+        for key, expected, default in (("RequiemLength", sorted(self.data.Routes), self.data.DefaultLength),
+                                       ("RequiemActs", list(range(1, self.data.MostActs + 1)), self.data.DefaultActs)):
+            values = [int(value.key) for value in options[key]["values"].values()]
+            self.assertEqual(values, expected)
+            self.assertEqual(values[options[key].default - 1], default)
 
     def vote(self, *votes):
         """Both players vote after the first fight of an act. Returns where the group goes."""
         route = self.at("Route")
         route.StartAct(1)
         for army, place in enumerate(votes, 1):
-            self.at("Screens").Show(army, route.Screen(army, lambda: None))
+            self.show_route(army)
             self.assertTrue(self.pick(army, place))
         route.Decide(self.armies())
         self.assertEqual(route.Where()[0], 2)
         return route.Where()[1]
+
+    def test_the_route_leads_to_other_screens_and_back(self):
+        button = self.lua.eval("{ { Name = 'Supplies', Open = function() return { Title = 'Supplies', Choices = {} } end } }")
+        self.at("Screens").Show(1, self.at("Route").Screen(1, "Where next?", button))
+        self.assertEqual(self.names(1)[-1], "Supplies")
+        self.assertTrue(self.pick(1, 4))
+        self.assertEqual(self.at("Screens").Describe(1).Title, "Supplies")
+        self.assertEqual(len(list(self.at("Route").Describe(self.armies()).Votes)), 0, "that's no vote")
 
     def test_votes_are_counted(self):
         self.assertEqual((self.vote(2, 2), self.vote(3, 3)), (2, 3))
@@ -698,30 +875,24 @@ class World(unittest.TestCase):
     def test_a_place_that_cannot_be_reached_cannot_be_voted_for(self):
         route = self.at("Route")
         route.GoTo(2, 1)
-        self.at("Screens").Show(1, route.Screen(1, lambda: None))
+        self.show_route(1)
         self.assertEqual([self.pick(1, place) for place in (3, 2, 1)], [False, False, True])
 
-    def saved(self, done=False):
-        """A run with a bit of everything, packed, and copied as a player's profile would copy it."""
-        self.reset()
-        self.at("Tech").Give(1, "air")
-        self.at("Relics").Give(1, "gun")
-        self.at("Relics").Give(2, "plating")
-        self.at("Relics").Improve(2, "plating")
-        self.at("Modules").Give(1, "hydro")
-        self.at("Commander").GiveRasFragment(1)
-        self.at("Wallet").Set(1, 123)
-        self.at("Route").GoTo(3, 2)
-        copy = self.lua.eval("function(copy, t) if type(t) ~= 'table' then return t end "
-                             "local new = {} for k, v in pairs(t) do new[k] = copy(copy, v) end return new end")
-        return copy(copy, self.at("Save").Pack(1, self.armies(), done))
+    def test_a_run_keeps_its_length(self):
+        for length in self.data.Routes:
+            saved = self.saved(length=length, acts=4)
+            self.at("Route").GoTo(1, 1)
+            part = self.at("Route").PartHere().Sector
+            self.assertIsNone(self.unpack(saved))
+            self.assertEqual(self.at("Route").Shape(), (4, length))
+            self.at("Route").GoTo(1, 1)
+            self.assertEqual(self.at("Route").PartHere().Sector, part, "the map is gone through in the same order")
 
     def test_a_run_can_be_continued(self):
         saved = self.saved()
         fight = self.at("Route").FightHere().id
-        self.reset()
         self.at("Random").Seed(1)
-        self.assertIsNone(self.at("Save").Unpack(1, self.armies(), saved))
+        self.assertIsNone(self.unpack(saved))
         self.assertEqual(self.at("Route").Where(), (3, 2))
         self.assertEqual(self.at("Route").FightHere().id, fight)
         self.assertEqual(list(self.at("Tech").OwnedBy(1).values()), ["air"])
@@ -732,26 +903,466 @@ class World(unittest.TestCase):
 
     def test_a_finished_act_goes_on_in_the_next(self):
         saved = self.saved(done=True)
-        self.reset()
-        self.assertIn("act 2", self.at("Save").Unpack(1, self.armies(), saved))
-        self.reset(act=2)
-        self.assertIsNone(self.at("Save").Unpack(2, self.armies(), saved))
+        self.assertIn("act 2", self.unpack(saved))
+        self.assertIsNone(self.unpack(saved, act=2))
         self.assertEqual(self.at("Route").Where(), (1, 1))
 
     def test_a_run_that_is_not_possible_is_refused(self):
-        self.assertIn("2 player(s)", self.at("Save").Unpack(1, self.lua.eval("{ 1 }"), self.saved()))
-        edits = ("s.Format = 0", "s.Players = nil", "s.Players[1] = 1", "s.Players[1].Rq = -5", "s.Players[1].Rq = 0.5",
-                 "s.Players[1].Rq = 1e9", "s.Players[1].Tech = { 'nothing' }", "s.Players[1].Relics = { 5 }",
+        self.assertIn("2 player(s)", self.unpack(self.saved(), armies=self.lua.eval("{ 1 }")))
+        edits = ("s.Format = 0", "s.Players = nil", "s.Players[1] = 1", "s.Players[1].Coins = -5", "s.Players[1].Coins = 0.5",
+                 "s.Players[1].Coins = 1e9", "s.Players[1].Tech = { 'nothing' }", "s.Players[1].Relics = { 5 }",
                  "s.Players[2].BetterRelics = { 'vanguard' }", "s.Players[1].Modules = nil", "s.Random = nil",
                  "s.Route.Stop = 9", "s.Route.Place = 'x'", "s.Route.Rolled[1][1] = 'nowhere'",
+                 "s.Length = 6", "s.Length = nil", "s.Acts = 0", "s.Acts = 2.5", "s.Acts = 9", "s.Route.Order = nil",
+                 "s.From = nil", "s.From = 2", "s.From = 0.5", "s.Mode = nil", "s.Mode = 'other'", "s.Difficulty = 'x'", "s.Difficulty = nil", "s.Burdens = { 'x' }", "s.Burdens = { 5 }",
+                 "s.Flags = nil", "s.Flags = { 1 }", "s.Route.Order = { 1, 2, 3, 3 }", "s.Route.Order = { 1, 2, 3 }", "s.Route.Order[2] = 'x'",
                  "s.Players[1].Commander.Items = { 'Shield' }", "s.Players[1].Commander.UnitId = 'ual0001'")
         for edit in edits:
             saved = self.saved()
             self.lua.eval(f"function(s) {edit} end")(saved)
-            self.reset()
-            self.assertIsNotNone(self.at("Save").Unpack(1, self.armies(), saved), edit)
+            self.assertIsNotNone(self.unpack(saved), edit)
         for nothing in ("nil", "{}", "false", "'x'"):
-            self.assertIsNotNone(self.at("Save").Unpack(1, self.armies(), self.lua.eval(nothing)), nothing)
+            self.assertIsNotNone(self.unpack(self.lua.eval(nothing)), nothing)
+
+
+class Lasting(Shared):
+    """What stays when a run is over: the record, and what's asked before the first fight."""
+
+    def load_record(self, record="false", army=1):
+        self.at("Record").StartRun(self.armies())
+        self.at("Record").Load(army, self.lua.eval(record))
+        return self.at("Record").Of(army)
+
+    def screen(self, army=1):
+        return self.at("Screens").Describe(army)
+
+    def click(self, name, army=1):
+        names = self.names(army)
+        self.assertIn(name, names)
+        return self.pick(army, names.index(name) + 1)
+
+    def owned(self, owner, army=1):
+        return list(self.at(owner).OwnedBy(army).values())
+
+    def test_a_new_player_has_the_starters(self):
+        starters = load("data/expedition.lua")[1].Starters
+        record = self.load_record()
+        for kind in ("tech", "relic", "module"):
+            self.assertEqual(list(record.Vault[kind].values()), list(starters[kind].values()))
+        self.assertEqual((record.Weight, record.Depth), (0, 0))
+        self.assertEqual(self.at("Record").LevelOf(1), (1, 0))
+
+    def test_nothing_in_a_broken_record_gets_through(self):
+        for record in ("'x'", "{}", "{ Format = 99, Weight = 5 }", "{ Format = 1, Service = 5, Weight = 'x', Vault = 3, Out = false, Depth = {} }"):
+            found = self.load_record(record)
+            self.assertEqual((found.Weight, found.Depth, found.Service.UEF), (0, 0, 0), record)
+        found = self.load_record("{ Format = 1, Service = { UEF = 1e9, Nobody = 5, Aeon = 2.5, Cybran = -4, Seraphim = 0/0 }, Weight = 99, Depth = 99,"
+                                 " Vault = { tech = { 'air', 'air', 'nothing', 5 }, relic = 'x', extra = { 'gun' } } }")
+        self.assertLessEqual(found.Service.UEF, 10000)
+        self.assertEqual((found.Service.Nobody, found.Service.Aeon, found.Service.Cybran, found.Service.Seraphim), (None, 2, 0, 0))
+        self.assertEqual(found.Weight, len(entries("burdens", "Burdens")))
+        self.assertEqual((found.Depth, found.Vault.extra), (5, None))
+        self.assertEqual(list(found.Vault.tech.values()), ["air"])
+        self.assertEqual(len(list(found.Vault.relic)), 0)
+
+    def test_a_record_is_only_kept_if_it_came(self):
+        """Otherwise a slow start would replace what a player has with nothing."""
+        record = self.at("Record")
+        record.StartRun(self.armies())
+        self.assertFalse(record.AllHere(self.armies()))
+        record.Serve(1, "boss")
+        self.assertIsNone(record.News(1))
+        self.load_record("{ Format = 1, Service = { UEF = 30 } }")
+        self.assertIsNone(record.News(1), "nothing has changed")
+        record.Serve(1, "boss")
+        self.assertEqual(record.News(1).Service.UEF, 36)
+        self.assertIsNone(record.News(1), "it's told once")
+        record.Load(1, self.lua.eval("{ Format = 1, Service = { UEF = 9000 } }"))
+        self.assertEqual(record.Of(1).Service.UEF, 36, "only the first one counts")
+        record.Load(3, self.lua.eval("{}"))
+        self.assertIsNone(record.Of(3), "somebody who doesn't play")
+
+    def test_service_opens_something_at_every_level(self):
+        service = load("data/service.lua")[1]
+        levels = list(service.Levels.values())
+        self.assertEqual(levels, sorted(set(levels)))
+        self.assertEqual(set(service.Pays), {"fight", "elite", "boss"})
+        commanders, relics = load("data/commanders.lua")[1].Commanders, entries("relics", "Relics")
+        self.assertEqual(set(commanders), set(COMMANDERS.values()))
+        for faction, theirs in commanders.items():
+            opens = [one.level for one in theirs.values()] + [relic.level for relic in relics if relic.faction == faction]
+            self.assertEqual(sorted(opens), list(range(1, len(levels) + 1)), faction)
+        for relic in relics:
+            self.assertEqual(bool(relic.level), bool(relic.faction), relic.id)
+
+    def test_service_is_told_and_counts_for_one_faction(self):
+        record = self.at("Record")
+        self.load_record()
+        self.assertIsNone(record.Serve(1, "boss"))
+        self.assertIn("Captain Tomas Reeve", record.Serve(1, "boss"))
+        self.assertEqual(record.LevelOf(1), (2, 12))
+        self.assertEqual(record.Of(1).Service.Aeon, 0)
+        self.assertNotIn("bulwark", list(self.at("Relics").Available(1).values()))
+        record.Serve(1, "boss")
+        self.assertIn("Reinforced concrete", record.Serve(1, "boss"))
+        available = list(self.at("Relics").Available(1).values())
+        self.assertIn("bulwark", available)
+        self.assertNotIn("living_walls", available, "somebody else's")
+
+    def test_commanders_bring_what_they_can_use(self):
+        tech = {one.id: one for one in entries("tech", "Technologies")}
+        relics = {one.id: one for one in entries("relics", "Relics")}
+        unit = {faction: unit for unit, faction in COMMANDERS.items()}
+        ids = []
+        for faction, theirs in load("data/commanders.lua")[1].Commanders.items():
+            pairs = set()
+            for one in theirs.values():
+                ids.append(one.id)
+                relic, technology = relics[one.relic], tech[one.tech]
+                self.assertTrue(one.name and one.text)
+                self.assertLessEqual(len(one.name), 22, "or it's wider than its card")
+                self.assertFalse(relic.faction, one.id)
+                self.assertTrue(not relic.item or relic.item[unit[faction]], one.id)
+                self.assertTrue(not technology.needs or one.relic in technology.needs.values(), one.id)
+                self.assertFalse(technology.act, one.id)
+                self.assertTrue(130 <= relic.price + technology.price <= 270, (one.id, relic.price + technology.price))
+                pairs.add((one.relic, one.tech))
+            self.assertEqual(len(pairs), len(list(theirs)), faction)
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def muster(self, army=1, **setup):
+        setup = {"Expedition": False, "First": True, "Hard": False, **setup}
+        self.at("Screens").Show(army, self.at("Muster").Screen(army, "Who goes?", self.lua.table_from(setup)))
+
+    def test_who_goes(self):
+        self.load_record()
+        self.muster()
+        choices = list(self.screen().Choices.values())
+        self.assertEqual([bool(choice.Off) for choice in choices], [False, True, True, True])
+        self.assertFalse(self.pick(1, 2), "not yet")
+        self.assertTrue(self.pick(1, 1))
+        self.assertEqual((self.owned("Relics"), self.owned("Tech")), (["plating"], ["artillery"]))
+        self.assertIsNone(self.screen(), "nothing else is asked in a normal run")
+        self.reset()
+        self.load_record("{ Format = 1, Service = { UEF = 10 } }")
+        self.muster()
+        self.assertTrue(self.pick(1, 2))
+        self.assertEqual((self.owned("Relics"), self.owned("Tech")), (["engineer_corps"], ["t2_mex"]))
+
+    def test_burdens_are_asked_only_of_who_earned_them(self):
+        for weight, first, hard, asked in ((0, True, True, False), (2, True, False, False), (2, False, True, False), (2, True, True, True)):
+            self.reset()
+            self.load_record(f"{{ Format = 1, Weight = {weight} }}")
+            self.muster(First=first, Hard=hard)
+            self.assertTrue(self.pick(1, 1))
+            self.assertEqual(self.screen() is not None, asked, (weight, first, hard))
+
+    def test_as_many_burdens_as_a_player_may_carry(self):
+        burdens = self.at("Burdens")
+        self.load_record("{ Format = 1, Weight = 2 }")
+        self.muster(Hard=True)
+        self.pick(1, 1)
+        self.assertEqual(self.names(1)[-1], "Carry none")
+        self.assertTrue(self.click("Hard bargains"))
+        self.assertTrue(self.click("No time"))
+        self.assertFalse(self.click("Old plans"), "a third")
+        self.assertTrue(self.click("Hard bargains"), "put down again")
+        self.assertTrue(self.click("Old plans"))
+        self.assertTrue(self.click("Carry these 2"))
+        self.assertIsNone(self.screen())
+        self.assertEqual(list(burdens.Pack().values()), ["hasty", "behind"])
+
+    def test_winning_with_all_of_them_lets_you_carry_one_more(self):
+        record = self.at("Record")
+        most = len(entries("burdens", "Burdens"))
+        self.load_record()
+        self.assertIn("a burden", record.CarryMore(1, 0))
+        self.assertIsNone(record.CarryMore(1, 0), "again, with as few")
+        for carried in range(1, most):
+            self.assertIsNotNone(record.CarryMore(1, carried))
+        self.assertIsNone(record.CarryMore(1, most))
+        self.assertEqual(record.Of(1).Weight, most)
+
+    def test_what_burdens_do(self):
+        """Each sets a number that something reads, and no two the same."""
+        data = entries("burdens", "Burdens")
+        sets = [what for burden in data for what in burden.does]
+        self.assertEqual(len(sets), len(set(sets)))
+        code = "".join(path.read_text(encoding="utf-8") for path in (MOD / "modules/sim").glob("*.lua"))
+        read = set(re.findall(r"Burdens\.Of\('(\w+)'", code))
+        self.assertEqual(read, set(sets))
+        burdens, goods = self.at("Burdens"), self.at("Goods")
+        self.assertEqual(goods.PriceOf(1, "tech", "air"), 60)
+        self.assertTrue(burdens.StartRun(self.lua.eval("{ 'dear', 'narrow', 'closed', 'behind' }")))
+        self.assertEqual(goods.PriceOf(1, "tech", "air"), 84)
+        self.assertEqual(len(list(self.at("Rewards").Screen(1, self.lua.eval("{ 'tech' }"), "").Choices)), 2)
+        self.at("Route").GoTo(4, 2)
+        self.assertEqual(self.at("Route").KindHere(), "event")
+        self.at("Route").GoTo(3, 2)
+        self.show_route(1)
+        self.assertEqual([choice.Icon for choice in self.screen().Choices.values()], ["merchant", "event"])
+        count = lambda act, stop: len(list(self.at("Base").PartsAt(act, stop)))
+        behind = [count(*step) for step in ((1, 1), (1, 3), (2, 1))]
+        burdens.StartRun()
+        self.assertEqual(behind, [count(1, 1), count(1, 1), count(1, 3)])
+
+    def hold(self, record="false"):
+        self.reset()
+        self.load_record(record)
+        self.at("Screens").Show(1, self.at("Expedition").HoldScreen(1))
+
+    def test_the_hold_only_takes_so_much(self):
+        self.hold()
+        names = self.names(1)
+        self.assertEqual(names, ["Air wing", "Light frames", "Missile defence", "Go with nothing"])
+        self.assertTrue(self.click("Air wing"))
+        self.assertTrue(self.click("Light frames"))
+        self.assertIn("130 of 200", self.screen().Text)
+        self.assertFalse(self.click("Missile defence"), "90 more is too much")
+        self.assertTrue(self.click("Go"))
+        self.assertEqual((self.owned("Tech"), self.owned("Relics"), self.owned("Modules")), (["air"], ["light_frames"], []))
+        record, expedition = self.at("Record").Of(1), self.at("Expedition")
+        self.assertEqual(list(record.Vault.tech), [])
+        self.assertEqual(list(record.Out.relic.values()), ["light_frames"])
+        self.assertAlmostEqual(expedition.Strength(), 1.104)
+        self.assertEqual(expedition.LoadNow(), 130)
+
+    def test_the_hold_grows_with_how_far_you_came_home_from(self):
+        for depth, hold in ((0, 200), (3, 320), (5, 400)):
+            self.hold(f"{{ Format = 1, Depth = {depth} }}")
+            self.assertIn(f"of {hold}.", self.screen().Text)
+
+    def test_what_is_out_there_comes_back_if_nobody_lost_it(self):
+        self.hold("{ Format = 1, Vault = { tech = { 'air' } }, Out = { tech = { 'air', 't2_mex' }, relic = { 'gun' } } }")
+        self.assertEqual(self.names(1)[:3], ["Air wing", "Deep extraction", "Gun upgrade"])
+        self.assertEqual(list(self.at("Record").Of(1).Out.tech), [])
+
+    def test_a_full_vault_has_pages(self):
+        everything = ", ".join(f"'{one.id}'" for one in entries("tech", "Technologies"))
+        self.hold(f"{{ Format = 1, Vault = {{ tech = {{ {everything} }}, relic = {{ 'plating', 'living_walls' }} }} }}")
+        count = len(entries("tech", "Technologies"))
+        self.assertEqual(len(self.names(1)), 8 + 2)
+        self.assertTrue(self.pick(1, 1))
+        self.assertTrue(self.click("Page 1 of 2"))
+        self.assertEqual(len(self.names(1)), count + 1 - 8 + 2, "without a relic of another faction")
+        self.assertTrue(self.click("Page 2 of 2"))
+        self.assertTrue(self.screen().Choices[1].Chosen, "still taken")
+
+    def test_coming_home(self):
+        self.hold()
+        self.click("Light frames")
+        self.click("Go")
+        for owner, id_ in (("Tech", "t2_mex"), ("Relics", "gun"), ("Modules", "shield"), ("Modules", "missile_defence")):
+            self.at(owner).Give(1, id_)
+        for _ in range(9):
+            self.at("Commander").GiveRasFragment(1)
+        kept = self.lua.eval("{}")
+        home = self.lua.eval("function(expedition, kept) return expedition.HomeScreen(1, 2, function(count) kept.count = count end) end")
+        self.at("Screens").Show(1, home(self.at("Expedition"), kept))
+        self.assertEqual(self.names(1), ["Deep extraction", "Light frames", "Gun upgrade", "Base shield", "Done"],
+                         "what's in the vault already isn't asked about, and a fragment can't be kept")
+        for name in ("Deep extraction", "Light frames", "Gun upgrade"):
+            self.assertTrue(self.click(name))
+        self.assertFalse(self.click("Base shield"), "three from two acts")
+        self.assertTrue(self.click("Done"))
+        record = self.at("Record").Of(1)
+        self.assertEqual(kept["count"], 3)
+        self.assertEqual({kind: sorted(record.Vault[kind].values()) for kind in ("tech", "relic", "module")},
+                         {"tech": ["air", "t2_mex"], "relic": ["gun", "light_frames"], "module": ["missile_defence"]})
+        self.assertEqual((record.Depth, list(record.Out.relic)), (2, []))
+
+    def test_a_lost_expedition_saves_one_thing(self):
+        self.hold()
+        self.click("Light frames")
+        self.click("Go")
+        self.at("Relics").Give(1, "gun")
+        self.at("Screens").Show(1, self.at("Expedition").WreckScreen(1, self.lua.eval("function() end")))
+        self.assertTrue(self.click("Gun upgrade"))
+        self.assertFalse(self.click("Light frames"))
+        self.assertTrue(self.click("Done"))
+        record = self.at("Record").Of(1)
+        self.assertEqual((list(record.Vault.relic.values()), list(record.Out.relic), record.Depth), (["gun"], [], 0))
+
+    def test_an_expeditions_things_are_ordinary(self):
+        """Nothing that can be taken along is a blueprint or a fragment, or as strong as one."""
+        code = (MOD / "modules/sim/Expedition.lua").read_text(encoding="utf-8")
+        self.assertNotRegex(code, r"Fragment|Blueprint")
+        data = load("data/expedition.lua")[1]
+        self.assertEqual(set(data.Starters), {"tech", "relic", "module"})
+        cheapest = min(one.price for name, path in (("Technologies", "tech"), ("Relics", "relics"), ("Modules", "modules")) for one in entries(path, name))
+        self.assertGreaterEqual(data.Hold.first, 2 * cheapest)
+
+    def test_the_readme_lists_them_all(self):
+        """Commanders, service levels, burdens and the factions' relics, as the data has them."""
+        text = (REPO / "README.md").read_text(encoding="utf-8")
+        rows = {tuple(cell.strip() for cell in line.strip("|").split("|")[-3:]) for line in text.splitlines() if line.startswith("|")}
+        tech = {one.id: one.name for one in entries("tech", "Technologies")}
+        relics = {one.id: one for one in entries("relics", "Relics")}
+        for theirs in load("data/commanders.lua")[1].Commanders.values():
+            for one in theirs.values():
+                self.assertIn((one.name, str(one.level), f"{relics[one.relic].name}, {tech[one.tech]}"), rows)
+        for relic in relics.values():
+            if relic.faction:
+                self.assertTrue(any(row[:2] == (relic.name, str(relic.level)) for row in rows), relic.name)
+        for level, points in enumerate(load("data/service.lua")[1].Levels.values(), 1):
+            self.assertTrue(any(row[:2] == (str(level), str(points)) for row in rows), level)
+        for burden in entries("burdens", "Burdens"):
+            self.assertIn(f"\n| {burden.name} | ", text)
+
+    def test_a_run_remembers_its_mode_and_burdens(self):
+        saved = self.saved(mode="expedition", difficulty="hard")
+        saved.Burdens = self.lua.eval("{ 'closed' }")
+        saved.Load = 150
+        self.assertEqual((saved.Mode, saved.Difficulty, saved.From), ("expedition", "hard", 1))
+        self.assertIsNone(self.unpack(saved))
+        self.assertEqual(list(self.at("Burdens").Pack().values()), ["closed"])
+        self.assertAlmostEqual(self.at("Expedition").Strength(), 1.12)
+
+    def test_the_lobby_offers_every_mode(self):
+        options = {option.key: option for option in load("lua/AI/LobbyOptions/lobbyoptions.lua")[1].AIOpts.values()}
+        modes = [value.key for value in options["RequiemMode"]["values"].values()]
+        self.assertEqual(modes[options["RequiemMode"].default - 1], "roguelike", "the one for any number of players")
+        for file, name in (("modules/sim/Run.lua", "Modes"), ("modules/sim/Save.lua", "Modes"), ("modules/ui/Saves.lua", "RunKeys"), ("modules/ui/Hud.lua", "Names")):
+            table = re.search(rf"^local {name} = \{{ (.+) \}}$", (MOD / file).read_text(encoding="utf-8"), re.M)[1]
+            self.assertEqual(re.findall(r"(\w+) = ", table), modes, file)
+
+
+class Campaign(Shared):
+    def setUp(self):
+        super().setUp()
+        self.story = self.lua.eval("import")("/mods/requiem/data/campaign.lua")
+        self.chapters = list(self.story.Chapters.values())
+        self.places = [(number, place) for number, chapter in enumerate(self.chapters, 1) for place in chapter.route.values()]
+
+    def options(self):
+        return [option for _, place in self.places if place.event for option in place.event.options.values()]
+
+    def test_a_chapter_for_every_map(self):
+        self.assertEqual(len(self.chapters), self.data.MostActs)
+        ours = {fight.id: (kind, fight) for kind, name in (("fight", "Fights"), ("elite", "Elites"), ("boss", "Bosses")) for fight in entries("sectors", name)}
+        waves = load("data/opponents.lua")[1].Waves
+        for number, chapter in enumerate(self.chapters, 1):
+            kinds = [place.kind for place in chapter.route.values()]
+            self.assertTrue(chapter.name and chapter.text)
+            self.assertEqual((kinds[0], kinds[-1], kinds.count("boss")), ("fight", "boss", 1), "it starts with a fight and ends with its boss")
+            self.assertLessEqual(sum(kind in ("fight", "elite", "boss") for kind in kinds), 4, "every fight has a sector of its own")
+            fights = [place.fight for place in chapter.route.values() if place.fight]
+            self.assertEqual(len(fights), len(set(fights)), chapter.name)
+            for place in chapter.route.values():
+                if place.fight:
+                    kind, fight = ours[place.fight]
+                    self.assertEqual(kind, place.kind, place.fight)
+                    self.assertTrue(place.name and place.text and place.enemy, place.fight)
+                    if fight.target:
+                        self.assertGreater(fight.target.health[number], 0, place.fight)
+                self.assertIsNotNone(waves[number])
+            self.assertEqual(bool(chapter.after), number < len(self.chapters))
+
+    def test_every_line_can_be_heard(self):
+        fights = {fight.id: fight for name in ("Fights", "Elites", "Bosses") for fight in entries("sectors", name)}
+        for _, place in self.places:
+            for line in (place.says or self.lua.eval("{}")).values():
+                who, text = line[1], line[2]
+                self.assertIn(who, ("Control", "Sorrel", "FOREMAN"))
+                self.assertLess(len(text), 150, text)
+                self.assertEqual(text == text.upper(), who == "FOREMAN", text)
+                self.assertEqual(sum(bool(line[when]) for when in ("at", "half", "won")), 1, text)
+                if line.half:
+                    self.assertEqual(fights[place.fight].goal, "hunt", text)
+                if line.at and fights[place.fight].time:
+                    self.assertLess(line.at, 200, text)
+
+    def test_every_decision_changes_something(self):
+        made = {option.flag for option in self.options() if option.flag}
+        text = (MOD / "data/campaign.lua").read_text(encoding="utf-8")
+        code = re.sub(r"--[^\n]*", "", text)
+        used = set(re.findall(r"\bwith(?:out)? = '(\w+)'", code)) | set(re.findall(r"\{ flag = '(\w+)',", code))
+        self.assertEqual(made, used)
+        for _, place in self.places:
+            if place.event:
+                self.assertTrue(any((option.coins or 0) >= 0 for option in place.event.options.values()), place.name)
+                self.assertTrue(all(option.result for option in place.event.options.values()), place.name)
+
+    def test_kits_are_things_there_are(self):
+        for chapter in self.chapters:
+            for kind, owner in (("tech", "Tech"), ("relic", "Relics"), ("module", "Modules")):
+                for id_ in chapter.kit[kind].values():
+                    self.assertIsNotNone(self.at(owner).Find(id_), id_)
+        values = [sum(1 for kind in ("tech", "relic", "module") for _ in chapter.kit[kind]) for chapter in self.chapters]
+        self.assertEqual(values, sorted(values))
+
+    def test_enemies_and_friends_exist(self):
+        enemies, story = load("data/enemies.lua")[1], self.at("Story")
+        for flags in ("{}", "{ 'sorrel', 'book', 'talked' }"):
+            story.StartRun(self.lua.eval(flags))
+            for faction in range(1, 6):
+                self.lua.execute(f"ArmyBrains[1].GetFactionIndex = function() return {faction} end")
+                for _, place in self.places:
+                    if place.fight:
+                        enemy = story.EnemyOf(1, place)
+                        self.assertIn(enemy, enemies.Factions.values(), place.name)
+                        self.assertNotEqual(enemy, enemies.Factions[faction] if faction < 5 else None, place.name)
+                        self.assertEqual(bool(story.HelpOf(1, place)), bool(place.brings and flags != "{}"), place.name)
+
+    def test_the_route_is_the_story(self):
+        route = self.at("Route")
+        for act, chapter in enumerate(self.chapters, 1):
+            self.reset(act, 5, 5, campaign=True)
+            for stop, place in enumerate(chapter.route.values(), 1):
+                route.GoTo(stop, 1)
+                self.assertEqual(route.KindHere(), place.kind)
+                self.assertEqual(route.FightHere() and route.FightHere().id, place.fight)
+                if not route.AtEnd():
+                    self.show_route(1)
+                    self.assertEqual(len(self.names(1)), 1)
+            self.assertTrue(route.AtEnd())
+        self.assertGreaterEqual(route.FragmentsForRas(), 3)
+
+    def heard(self, story, seconds):
+        lines = []
+        for _ in range(seconds):
+            story.Update()
+            line = story.Describe()
+            if line and (not lines or lines[-1] != line.Text):
+                lines.append(line.Text)
+        return lines
+
+    def test_lines_are_said_one_after_another(self):
+        story = self.at("Story")
+        place = self.lua.eval("{ says = { { 'A', 'first', at = 2 }, { 'B', 'second', at = 3 }, { 'B', 'without', at = 3, without = 'known' },"
+                              " { 'A', 'with', at = 3, with = 'known' }, { 'A', 'half', half = true }, { 'A', 'won', won = true } } }")
+        story.StartRun(self.lua.eval("{ 'known' }"))
+        story.StartFight(place)
+        story.DuringFight(1, None)
+        self.assertEqual(self.heard(story, 3), [])
+        story.DuringFight(2, 1)
+        story.DuringFight(3, 1)
+        story.DuringFight(4, 1)
+        self.assertEqual(self.heard(story, 40), ["first", "second", "with"])
+        self.assertIsNone(story.Describe())
+        story.DuringFight(5, 0.4)
+        story.DuringFight(6, 0.3)
+        story.AfterFight()
+        self.assertEqual(self.heard(story, 40), ["won"], "what wasn't said in time never is")
+
+    def test_decisions_are_remembered_and_change_the_end(self):
+        story, screens = self.at("Story"), self.at("Screens")
+        done = self.lua.eval("function(title) Ended = title end")
+        last = len(self.chapters)
+        for flags, endings in (("{}", 2), ("{ 'book' }", 3)):
+            self.assertTrue(story.StartRun(self.lua.eval(flags)))
+            for number in range(1, endings + 1):
+                screens.Show(1, story.AfterScreen(last, done))
+                self.assertEqual(len(self.names(1)), endings)
+                self.assertTrue(self.pick(1, number))
+                self.assertGreater(len(screens.Describe(1).Text), 100)
+                self.assertTrue(self.pick(1, 1))
+                self.assertIsNotNone(self.lua.eval("Ended"))
+        saved = self.saved(mode="campaign", acts=5, campaign=True)
+        saved.Flags = self.lua.eval("{ 'sorrel', 'book' }")
+        self.assertIsNone(self.unpack(saved))
+        self.assertEqual(list(story.Pack().values()), ["book", "sorrel"])
+        self.assertEqual(self.at("Route").FightHere().id, "foundry")
 
 
 class Bases(unittest.TestCase):
@@ -794,28 +1405,227 @@ class Bases(unittest.TestCase):
 class Maps(unittest.TestCase):
     """The places the mod asks a map for (modules/sim/Places.lua). dev/maps.py made them."""
 
-    def test_every_sector_has_its_places(self):
-        folders = sorted((REPO / "maps").iterdir())
-        self.assertEqual([folder.name.split(".")[0] for folder in folders], ["requiem_act1", "requiem_act2", "requiem_act3"])
-        for act, folder in enumerate(folders, 1):
-            name = folder.name.split(".")[0]
-            save = (folder / f"{name}_save.lua").read_text(encoding="utf-8")
-            scenario = (folder / f"{name}_scenario.lua").read_text(encoding="utf-8")
+    def setUp(self):
+        self.folders = sorted((REPO / "maps").iterdir())
+
+    def markers(self, folder):
+        """Every marker of a map by its name, with where it is."""
+        save = (folder / f"{folder.name.split('.')[0]}_save.lua").read_text(encoding="utf-8")
+        self.assertNotIn("['resource']", save, "the mod makes the deposits, or some would show where nobody can build")
+        return {name: (float(x), float(z)) for name, x, z in
+                re.findall(r"\['(\w+)'\] = \{ \['type'\].*?VECTOR3\(([\d.]+), [\d.]+, ([\d.]+)\) \}", save)}
+
+    def test_every_act_has_a_map(self):
+        acts = load("data/route.lua")[1].MostActs
+        self.assertEqual([folder.name.split(".")[0] for folder in self.folders], [f"requiem_act{act}" for act in range(1, acts + 1)])
+        for act, folder in enumerate(self.folders, 1):
+            scenario = (folder / f"requiem_act{act}_scenario.lua").read_text(encoding="utf-8")
             self.assertIn(f"requiem = {{ act = {act} }}", scenario)
+            self.assertIn(f"/maps/{folder.name}/requiem_act{act}.scmap", scenario)
             for number in range(1, 9):
-                self.assertRegex(save, rf"\['ARMY_{number}'\] = \{{ \['type'\]", "where the lobby shows a player")
-                self.assertTrue(f"'ARMY_{number}'" in scenario and f"REQUIEM_{number}" in scenario, (name, number))
-            places = {}
-            for line in save.split("\n"):
-                place = re.match(r"\s*\['S(\d)_(\w+)'\]", line)
-                if place:
-                    x, z = re.search(r"\['position'\] = VECTOR3\(([\d.]+), [\d.]+, ([\d.]+)\)", line).groups()
-                    places.setdefault(place[1], {})[place[2]] = (float(x) // 512, float(z) // 512)
-            names = {"Zone", *(f"{kind}{n}" for kind in "PE" for n in range(1, 9)), *(f"F{n}" for n in range(1, 5))}
-            self.assertEqual({sector: set(there) for sector, there in places.items()}, {sector: names for sector in "1234"}, name)
-            quarters = [set(there.values()) for there in places.values()]
-            self.assertEqual([len(quarter) for quarter in quarters], [1] * 4, "each sector stays in its quarter")
-            self.assertEqual(len(set.union(*quarters)), 4, "and has it alone")
+                self.assertIn(f"ARMY_{number}", self.markers(folder), "where the lobby shows a player")
+                self.assertTrue(f"'ARMY_{number}'" in scenario and f"REQUIEM_{number}" in scenario, (act, number))
+
+    def test_every_sector_has_its_places(self):
+        base = {"", "_H", *(f"_M{mass}" for mass in range(1, 7))}
+        for folder in self.folders:
+            sectors = {}
+            for name, (x, z) in self.markers(folder).items():
+                if name[0] == "S":
+                    sectors.setdefault(name[1], {})[name[3:]] = (x // 512, z // 512)
+            self.assertEqual(set(sectors), set("1234"))
+            for sector, there in sectors.items():
+                needed = {f"{side}{number}{part}" for side in "PE" for number in range(1, 9) for part in base}
+                self.assertLessEqual(needed | {"Zone1", "Zone2", "F1", "F2", "X1"}, set(there), (folder.name, sector))
+                self.assertEqual(len(set(there.values())), 1, "each sector stays in its quarter")
+            self.assertEqual(len({min(there.values()) for there in sectors.values()}), 4, "and has it alone")
+
+    def places(self, folder):
+        """modules/sim/Places.lua on a map, and the deposits it makes."""
+        lua = game()
+        lua.globals().Where = lua.table_from(
+            {name: lua.table_from({"position": lua.table_from([x, 0, z])}) for name, (x, z) in self.markers(folder).items()})
+        lua.execute("""
+            Made = {}
+            import('/lua/sim/scenarioutilities.lua').GetMarker = function(name) return Where[name] end
+            function GetTerrainHeight() return 20 end
+            function CreateResourceDeposit(kind, x, y, z) table.insert(Made, { kind, x, z }) end
+            function CreatePropHPR() end
+            function CreateSplat() end
+        """)
+        return lua, lua.eval("import")("/mods/requiem/modules/sim/Places.lua")
+
+    def test_every_deposit_is_where_somebody_plays(self):
+        for folder in self.folders:
+            for players in (1, 3, 8):
+                lua, places = self.places(folder)
+                parts = lua.eval("{ { Sector = 1, Group = 1 }, { Sector = 3, Group = 1 }, { Sector = 3, Group = 2 } }")
+                areas = [places.AreaFor(part, players) for part in parts.values()]
+                count = places.MakeDeposits(parts, players)
+                made = [tuple(one.values()) for one in lua.globals().Made.values()]
+                self.assertEqual(len(made), count)
+                self.assertEqual(len(set(made)), count, "none twice")
+                for _, x, z in made:
+                    self.assertTrue(any(area.x0 < x < area.x1 and area.y0 < z < area.y1 for area in areas), (folder.name, x, z))
+                for part in parts.values():
+                    for player in range(1, players + 1):
+                        for x, z in (places.OfPlayer(part, player).values(), places.OfOpponent(part, player).values()):
+                            near = [kind for kind, mx, mz in made if abs(mx - x) < 26 and abs(mz - z) < 26]
+                            self.assertGreaterEqual(near.count("Mass"), 6, (folder.name, player))
+                            self.assertGreaterEqual(near.count("Hydrocarbon"), 1, (folder.name, player))
+
+    def test_an_older_versions_map_is_known(self):
+        lua, places = self.places(self.folders[0])
+        self.assertTrue(places.AreHere())
+        lua.execute("for name in pairs(Where) do if string.find(name, 'Zone') then Where[name] = nil end end")
+        self.assertFalse(places.AreHere())
+
+    def test_the_two_fights_of_a_sector_start_elsewhere(self):
+        lua, places = self.places(self.folders[0])
+        first, second = (lua.eval(f"{{ Sector = 2, Group = {group} }}") for group in (1, 2))
+        starts = [[tuple(places.OfPlayer(here, player).values()) for player in range(1, 9)] for here in (first, second)]
+        self.assertEqual(starts[0], starts[1][4:] + starts[1][:4], "the same eight places, from another one on")
+        self.assertEqual(len(set(starts[0])), 8)
+
+
+class OwnUnits(unittest.TestCase):
+    """The units this mod adds: their blueprints name files, bones and sounds that nothing else checks."""
+
+    def setUp(self):
+        lua = lua51.LuaRuntime()
+        lua.execute("""
+            function UnitBlueprint(blueprint) Found = blueprint end
+            ProjectileBlueprint = UnitBlueprint
+            function Sound(sound) return sound end
+        """)
+        self.lua = lua
+
+    def blueprint(self, path):
+        self.lua.execute(path.read_text(encoding="utf-8"))
+        return self.lua.eval("Found")
+
+    def unit(self, unit):
+        return self.blueprint(MOD / "units" / unit / f"{unit}_unit.bp")
+
+    def bones(self, mesh):
+        """The names of a mesh's bones, which are the first thing in the file after its header."""
+        data = mesh.read_bytes()
+        self.assertEqual(data[:4], b"MODL", mesh.name)
+        at = data.index(b"NAME") + 4
+        return {name.decode() for name in data[at:data.index(b"SKEL")].rstrip(b"\xc5").split(b"\0") if name}
+
+    def test_every_file_a_unit_needs_is_there(self):
+        for kind, ending in (("units", "unit"), ("projectiles", "proj")):
+            for folder in (MOD / kind).iterdir():
+                name = folder.name
+                files = [f"{name}_{ending}.bp", f"{name}_script.lua", f"{name}_lod0.scm"]
+                levels = self.unit(name).Display.Mesh.LODs.values() if kind == "units" else []
+                borrowed = {level[texture] for level in levels for texture in ("AlbedoName", "NormalsName", "SpecularName")
+                            if (level[texture] or "").startswith("/mods/requiem/")}
+                for path in borrowed:
+                    self.assertTrue((REPO / path.lstrip("/")).is_file(), path)
+                if not borrowed:
+                    files += [f"{name}_albedo.dds", f"{name}_normalsTS.dds", f"{name}_specTeam.dds"]
+                if kind == "units":
+                    files.append(f"{name}_lod1.scm")
+                    self.assertTrue((MOD / "icons/units" / f"{name.lower()}_icon.dds").is_file(), name)
+                for file in files:
+                    self.assertTrue((folder / file).is_file(), file)
+
+    def test_weapons_and_effects_use_bones_the_mesh_has(self):
+        for unit in our_units():
+            blueprint = self.unit(unit)
+            bones = self.bones(MOD / "units" / unit / f"{unit}_lod0.scm")
+            self.assertEqual(bones, self.bones(MOD / "units" / unit / f"{unit}_lod1.scm"), unit)
+            used = set()
+            for weapon in (blueprint.Weapon or {}).values():
+                used |= {weapon.TurretBoneYaw, weapon.TurretBonePitch, weapon.TurretBoneMuzzle}
+                for rack in (weapon.RackBones or {}).values():
+                    used |= {rack.RackBone, *rack.MuzzleBones.values()}
+            if blueprint.General.BuildBones:
+                used |= set(blueprint.General.BuildBones.BuildEffectBones.values())
+            used.add(blueprint.Display.BuildAttachBone)
+            for upgrade in (blueprint.Enhancements or {}).values():
+                used |= set((upgrade.ShowBones or {}).values())
+            script = (MOD / "units" / unit / f"{unit}_script.lua").read_text(encoding="utf-8")
+            used |= set(re.findall(r"(?:Spin|Hinge|CreateSlider|CreateRotator)\(self, '(\w+)'", script))
+            used |= set(re.findall(r"HideBone\('(\w+)',", script)) | set(re.findall(r"bone = '(\w+)'", script))
+            used |= set(re.findall(r"\{ '(\w+)', [\d.]+ \}", script))
+            self.assertLessEqual(used - {None, 0}, bones, unit)
+
+    def pose(self, mesh):
+        """Where each bone rests, against its parent."""
+        data = mesh.read_bytes(); at, count = struct.unpack_from("<i", data, 8)[0], struct.unpack_from("<i", data, 44)[0]
+        rests = {}
+        for i in range(count):
+            x, y, z, *_, name = struct.unpack_from("<3f4fi", data, at + 108 * i + 64)
+            rests[data[name:data.index(b"\0", name)].decode()] = (x, y, z)
+        return rests
+
+    def test_an_upgrade_ends_as_the_new_factory(self):
+        """The T1 factory's animation has to start as its own mesh and end as the T2 factory's, or it jumps."""
+        upgrades = 0
+        for unit in our_units():
+            for new, path in (self.unit(unit).Display.AnimationUpgradeTable or {}).items():
+                upgrades += 1
+                self.assertEqual(self.unit(new.upper()).General.UpgradesFrom, unit.lower())
+                data = (REPO / path.lstrip("/")).read_bytes()
+                frames, _, bones, names, links, first, size = struct.unpack_from("<if5i", data, 8)
+                names = [name.decode() for name in data[names:links].split(b"\0")[:bones]]
+                for frame, mesh in ((0, unit), (frames - 1, new.upper())):
+                    at = first + 28 + frame * size + 8
+                    moved = {name: struct.unpack_from("<3f", data, at + 28 * i) for i, name in enumerate(names)}
+                    for name, rest in self.pose(MOD / "units" / mesh / f"{mesh}_lod0.scm").items():
+                        if name in moved:       # the root is called after the unit
+                            for a, b in zip(moved[name], rest):
+                                self.assertAlmostEqual(a, b, 3, (mesh, name))
+        self.assertGreater(upgrades, 0)
+
+    def test_transports_carry_what_they_say(self):
+        """The game hangs a unit on every bone with "attachpoint" in its name, so a spare one is a place too many."""
+        for unit in our_units():
+            blueprint = self.unit(unit)
+            if "TRANSPORTATION" in blueprint.Categories.values():
+                points = [bone for bone in self.bones(MOD / "units" / unit / f"{unit}_lod0.scm") if "attachpoint" in bone.lower()]
+                small = [bone for bone in points if "_Med_" not in bone and "_Lrg_" not in bone]
+                self.assertEqual(len(small), blueprint.Transport.Class1Capacity, unit)
+
+    def test_projectiles_exist(self):
+        for unit in our_units():
+            for weapon in (self.unit(unit).Weapon or {}).values():
+                path = weapon.ProjectileId or ""
+                if path.startswith("/mods/requiem/"):
+                    self.assertTrue((REPO / path.lstrip("/")).is_file(), path)
+
+    def test_they_are_nobody_elses(self):
+        """FAF's UEF factories would list them if they were UEF. The name has to be one FAF knows, or its
+        own unit view fails: see MAINTAINING.md."""
+        for unit in our_units():
+            blueprint = self.unit(unit)
+            categories = set(blueprint.Categories.values())
+            self.assertIn("RECLAIMED", categories, unit)
+            self.assertFalse(categories & {"UEF", "AEON", "CYBRAN", "SERAPHIM"}, unit)
+            self.assertEqual(blueprint.General.FactionName, "UEF", unit)
+
+    def test_somebody_can_build_them(self):
+        """Every unit but the commander is on the list of one of our own builders."""
+        blueprints = {unit: self.unit(unit) for unit in our_units()}
+        offers = [set(offer.split()) for blueprint in blueprints.values() for offer in (blueprint.Economy.BuildableCategory or {}).values()]
+        for unit, blueprint in blueprints.items():
+            categories = set(blueprint.Categories.values())
+            self.assertTrue("COMMAND" in categories or any(offer <= categories for offer in offers), unit)
+
+    def test_our_commander_can_be_a_boss(self):
+        gun = next(relic for relic in entries("relics", "Relics") if relic.id == "gun")
+        for unit in our_units():
+            blueprint = self.unit(unit)
+            if "COMMAND" in blueprint.Categories.values():
+                self.assertIn(gun.item[unit.lower()], set(blueprint.Enhancements), unit)
+
+    def test_enemies_are_units_we_have(self):
+        ours = {unit.lower() for unit in our_units()}
+        for ids in load("data/enemies.lua")[1].Units.values():
+            self.assertLessEqual({unit for unit in ids.values() if unit.startswith("rc")}, ours)
 
 
 class Files(unittest.TestCase):
@@ -849,14 +1659,43 @@ class Files(unittest.TestCase):
             for found in [*MOD.rglob(file), *(REPO / "maps").rglob(file)]:
                 self.assertIn(text, found.read_text(encoding="utf-8"), found.name)
 
+    def test_every_icon_there_is_a_name_for_exists(self):
+        icons = {path.stem for path in (MOD / "textures/icons").iterdir()}
+        self.assertLessEqual(set(load("data/route.lua")[1].Kinds), icons)
+        self.assertLessEqual(set(load("modules/sim/Goods.lua")[1].Kinds) | {"coins"}, icons)
+        for path in (MOD / "modules/sim").glob("*.lua"):
+            self.assertLessEqual(set(re.findall(r"Icon = '(\w+)'", path.read_text(encoding="utf-8"))), icons, path.name)
+
+    def test_every_faction_has_a_style_and_says_the_same_things(self):
+        factions = entries("factions", "Factions")
+        self.assertEqual([faction.name for faction in factions], list(COMMANDERS.values()))
+        used = set()
+        for path in MOD.rglob("*.lua"):
+            text = path.read_text(encoding="utf-8")
+            used |= set(re.findall(r"Says\(army, '(\w+)'\)", text)) | set(re.findall(r"\bsays\.(\w+)", text))
+        for faction in factions:
+            self.assertEqual(set(faction.says), used, faction.name)
+            for colour in ("accent", "dark", "card", "over", "off", "line"):
+                self.assertRegex(faction[colour], r"^[0-9a-f]{8}$", faction.name)
+
+    def test_nobody_reads_of_requisition_any_more(self):
+        """The run's money is Coalition Coins, CC for short."""
+        for path in [*MOD.rglob("*.lua"), *(REPO / "dev").glob("*"), *REPO.glob("*.md")]:
+            if path.is_file() and path.name != "CHANGELOG.md":
+                self.assertNotRegex(path.read_text(encoding="utf-8"), r"\bRQ\b|Requisition \(", path.name)
+
     def test_players_get_debugging_off(self):
         """And the installer for developers finds the line it switches."""
         options = list(load("lua/AI/LobbyOptions/lobbyoptions.lua")[1].AIOpts.values())
         debugging = next(option for option in options if option.key == "RequiemDebug")
         self.assertEqual(debugging["values"][debugging.default].key, "off")
-        line, switched = re.search(r"Replace\('(default[^']+)', '([^']+)'\)", (REPO / "dev" / "requiem.ps1").read_text(encoding="utf-8")).groups()
+        script = (REPO / "dev" / "requiem.ps1").read_text(encoding="utf-8")
+        line, switched = re.search(r"Set-Default '(default[^']+debugging)' '([^']+)'", script).groups()
         text = (MOD / "lua/AI/LobbyOptions/lobbyoptions.lua").read_text(encoding="utf-8")
         self.assertEqual((text.count(line), switched), (1, line.replace("1", "2")))
+        modes = re.search(r"^\$modes = (.+)$", script, re.M)[1]
+        self.assertEqual(re.findall(r"'(\w+)'", modes), [value.key for value in options[0]["values"].values()], "play.bat starts any mode")
+        self.assertEqual(text.count(re.search(r"Set-Default '(default[^']+mode)'", script)[1]), 1)
 
     def test_the_map_scripts_know_the_mod(self):
         name = re.search(r'^name = "([^"]+)"', (MOD / "mod_info.lua").read_text(encoding="utf-8"), re.M)[1]
@@ -925,7 +1764,8 @@ class Fa(unittest.TestCase):
     def test_enemies_exist(self):
         for ids in load("data/enemies.lua")[1].Units.values():
             for unit in ids.values():
-                self.blueprint(unit)
+                if unit.upper() not in our_units():
+                    self.blueprint(unit)
 
     def test_base_parts_exist_and_cost_what_we_say(self):
         _, base = load("modules/sim/Base.lua")

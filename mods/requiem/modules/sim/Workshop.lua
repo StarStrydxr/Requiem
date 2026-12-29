@@ -5,8 +5,9 @@ local Relics = import('/mods/requiem/modules/sim/Relics.lua')
 
 local MostChoices = 8
 
+---@param title string
 ---@return table screen
-function Screen(army)
+function Screen(army, title)
     local choices, does = {}, {}
     for _, owner in ipairs({ { Relics, 'Relic' }, { Modules, 'Base module' } }) do
         local owner = owner
@@ -14,7 +15,7 @@ function Screen(army)
             local id = id
             if table.getn(choices) < MostChoices then
                 local item = owner[1].Find(id)
-                table.insert(choices, { Tag = owner[2], Name = item.name, Text = 'Now: ' .. item.text .. '\n\nImproved: ' .. item.better.text })
+                table.insert(choices, { Icon = owner[1] == Relics and 'relic' or 'module', Tag = owner[2], Name = item.name, Text = 'Now: ' .. item.text .. '\n\nImproved: ' .. item.better.text })
                 table.insert(does, function() owner[1].Improve(army, id) end)
             end
         end
@@ -22,7 +23,7 @@ function Screen(army)
     local text = table.getn(choices) > 0 and 'Improve one of these.' or 'You own nothing that can be improved.'
     table.insert(choices, { Button = true, Name = 'Leave' })
     return {
-        Title = 'The workshop',
+        Title = title,
         Text = text,
         Choices = choices,
         Take = 'Improve',

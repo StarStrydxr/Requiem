@@ -7,13 +7,14 @@ local Enemies = import('/mods/requiem/modules/sim/Enemies.lua')
 local Goods = import('/mods/requiem/modules/sim/Goods.lua')
 local Log = import('/mods/requiem/modules/sim/Log.lua')
 local Modules = import('/mods/requiem/modules/sim/Modules.lua')
+local Record = import('/mods/requiem/modules/sim/Record.lua')
 local Relics = import('/mods/requiem/modules/sim/Relics.lua')
 local Route = import('/mods/requiem/modules/sim/Route.lua')
 local Run = import('/mods/requiem/modules/sim/Run.lua')
 local Sector = import('/mods/requiem/modules/sim/Sector.lua')
 local Tech = import('/mods/requiem/modules/sim/Tech.lua')
 local Wallet = import('/mods/requiem/modules/sim/Wallet.lua')
-local Stops = import('/mods/requiem/data/route.lua').Stops
+local Factions = import('/mods/requiem/data/enemies.lua').Factions
 
 -- A commander takes 2.5 seconds to show and get its upgrades.
 local CheckAfterSeconds = 4
@@ -99,7 +100,7 @@ function Dump()
     local run = Run.State()
     local stop, place = Route.Where()
     local lines = {
-        'act ' .. run.Act .. ', stop ' .. stop .. ' (' .. Route.KindHere() .. ', place ' .. place .. '), phase ' .. run.Phase
+        run.Mode .. ', act ' .. run.Act .. ', stop ' .. stop .. ' (' .. Route.KindHere() .. ', place ' .. place .. '), phase ' .. run.Phase
             .. ', ' .. run.Difficulty .. ', seed ' .. run.Seed .. ', errors ' .. Log.Errors,
     }
     local fight = Sector.Describe()
@@ -107,7 +108,7 @@ function Dump()
         table.insert(lines, 'fight: ' .. fight.Name .. '. ' .. fight.Goal .. '. ' .. fight.Bonus .. '. Strength ' .. Sector.State().Strength)
     end
     for _, opponent in ipairs(Enemies.Active()) do
-        table.insert(lines, 'opponent ' .. opponent.Army .. ': faction ' .. opponent.Faction .. ', ' .. opponent.Style.name .. ', wave ' .. opponent.Wave
+        table.insert(lines, 'opponent ' .. opponent.Army .. ': ' .. Enemies.NameOf(opponent) .. ', wave ' .. opponent.Wave
             .. ', factories ' .. Enemies.FactoriesOf(opponent) .. ', units ' .. table.getn(opponent.Alive))
     end
     for _, army in ipairs(Run.Players()) do
@@ -117,8 +118,10 @@ function Dump()
         local name = 'army ' .. army .. ' (' .. brain.Nickname .. ')'
         table.insert(lines, name .. ': commander ' .. (alive and math.floor(unit:GetHealth()) .. '/' .. unit:GetMaxHealth() .. ' [' .. table.concat(UpgradesOn(unit), ' ') .. ']' or 'dead')
             .. ', mass ' .. math.floor(brain:GetEconomyStored('MASS')) .. ', energy ' .. math.floor(brain:GetEconomyStored('ENERGY'))
-            .. ', units ' .. table.getn(brain:GetListOfUnits(categories.ALLUNITS, false)) .. ', RQ ' .. Wallet.Of(army)
+            .. ', units ' .. table.getn(brain:GetListOfUnits(categories.ALLUNITS, false)) .. ', CC ' .. Wallet.Of(army)
             .. ', fragments ' .. Commander.Pack(army).Fragments)
+        local level, points = Record.LevelOf(army)
+        table.insert(lines, name .. ': service level ' .. level .. ' (' .. points .. '), burdens it may carry ' .. Record.Of(army).Weight)
         table.insert(lines, name .. ' has: ' .. table.concat(Tech.OwnedBy(army), ' ') .. ' | ' .. table.concat(Relics.OwnedBy(army), ' ')
             .. ' | ' .. table.concat(Modules.OwnedBy(army), ' ') .. ' | ' .. table.concat(Commander.Pack(army).Blueprints, ' '))
     end
@@ -141,8 +144,9 @@ end
 
 --- To the next stop's fight, the first of them from the top.
 function Commands.gate()
-    for stop = Route.Where() + 1, table.getn(Stops) do
-        for place, there in ipairs(Stops[stop]) do
+    local stops = Route.StopsHere()
+    for stop = Route.Where() + 1, table.getn(stops) do
+        for place, there in ipairs(stops[stop]) do
             if there.kind == 'fight' or there.kind == 'boss' then
                 return Run.GoTo(stop, place)
             end
@@ -151,6 +155,13 @@ function Commands.gate()
 end
 
 function Commands.again()
+    Run.GoTo(Route.Where())
+end
+
+--- Every opponent is The Reclaimed from here on, or any faction again. Starts the fight over.
+function Commands.reclaimed()
+    local theirs = table.getn(Factions)
+    Enemies.FightOnly(Enemies.FightsOnly() ~= theirs and theirs or nil)
     Run.GoTo(Route.Where())
 end
 
@@ -186,12 +197,18 @@ function Commands.dump()
     Dump()
 end
 
-function Commands.rq(army)
+function Commands.coins(army)
     Wallet.Earn(army, 200)
 end
 
 function Commands.fragment(army)
     Commander.GiveRasFragment(army)
+end
+
+--- What winning a boss fight is worth to the faction, and one more burden.
+function Commands.service(army)
+    Record.Serve(army, 'boss')
+    Record.CarryMore(army, Record.Of(army).Weight)
 end
 
 --- Gives a technology, a relic and so on: which of them is in the command's name.
@@ -205,7 +222,7 @@ for _, kind in ipairs({ 'tech', 'relic', 'module' }) do
 end
 
 -- These end or leave the sector, so they work only while one is being played.
-local NeedsSector = { win = true, lose = true, gate = true, again = true, skip = true, wave = true, kill = true }
+local NeedsSector = { win = true, lose = true, gate = true, again = true, reclaimed = true, skip = true, wave = true, kill = true }
 
 local NeedsCommander = { safe = true, hurt = true }
 

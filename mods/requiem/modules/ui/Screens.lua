@@ -3,19 +3,21 @@
 
 local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
 local Group = import('/lua/maui/group.lua').Group
-local Kinds = import('/mods/requiem/data/route.lua').Kinds
+local RouteData = import('/mods/requiem/data/route.lua')
 local LayoutHelpers = import('/lua/maui/layouthelpers.lua')
-local Stops = import('/mods/requiem/data/route.lua').Stops
 local Style = import('/mods/requiem/modules/ui/Style.lua')
 local TextArea = import('/lua/ui/controls/textarea.lua').TextArea
 local UIUtil = import('/lua/ui/uiutil.lua')
 local Layouter = LayoutHelpers.ReusedLayoutFor
 
 local CardWidth, Gap, CardsInRow = 224, 10, 4
-local ButtonWidth, ButtonHeight = 190, 26
-local LineHeight, LettersInLine = 16, 32
-local CardColour, OverColour, OffColour = 'e01c2a30', 'e035505c', 'e0141a1d'
-local MapHeight, NodeWidth, NodeHeight = 128, 104, 26
+local ButtonWidth, ButtonHeight = 200, 28
+local LineHeight, LettersInLine = 16, 29
+local IconSize = 40
+
+-- The map of the route: how much room it has, and the badge that a place is shown as.
+local MapHeight, MapWidth, WidestStop = 186, 900, 150
+local BadgeSize = 38
 
 local Panel
 
@@ -32,17 +34,23 @@ local function Pick(number, choice)
 end
 
 --- Something that can be clicked, and lights up under the mouse.
-local function CreateClickable(parent, off, onClick)
+---@param chosen? boolean it's been picked already, and stays lit
+local function CreateClickable(parent, off, onClick, chosen)
+    local theme = Style.Theme()
     local control = Bitmap(parent)
-    control:SetSolidColor(off and OffColour or CardColour)
+    local colour, edge = chosen and theme.over or theme.card, chosen and theme.accent or theme.line
+    control:SetSolidColor(off and theme.off or colour)
+    local frame = Style.Frame(control, edge)
     control.HandleEvent = function(self, event)
         if off then
             return event.Type == 'ButtonPress'
         elseif event.Type == 'MouseEnter' then
-            self:SetSolidColor(OverColour)
+            self:SetSolidColor(theme.over)
+            Style.Recolour(frame, theme.accent)
             PlaySound(Sound({ Bank = 'Interface', Cue = 'UI_Menu_Rollover_Sml' }))
         elseif event.Type == 'MouseExit' then
-            self:SetSolidColor(CardColour)
+            self:SetSolidColor(colour)
+            Style.Recolour(frame, edge)
         elseif event.Type == 'ButtonPress' then
             onClick()
         else
@@ -69,101 +77,124 @@ local function CreateArea(parent, text, width, height, size)
     return area
 end
 
---- About how many lines a text takes on a card.
-local function LinesOf(text)
+--- About how many lines a text takes.
+---@param letters number how many go into a line
+local function LinesOf(text, letters)
     local lines = 0
     for paragraph in string.gfind(text .. '\n', '([^\n]*)\n') do
-        lines = lines + math.max(1, math.ceil(string.len(paragraph) / LettersInLine))
+        lines = lines + math.max(1, math.ceil(string.len(paragraph) / letters))
     end
     return lines
 end
 
 local function CreateCard(panel, number, choice, i, height, take)
-    local card = CreateClickable(panel, choice.Off, function() Pick(number, i) end)
+    local theme = Style.Theme()
+    local card = CreateClickable(panel, choice.Off, function() Pick(number, i) end, choice.Chosen)
+    local bright = not choice.Off
     local y = 10
+    if choice.Icon then
+        Layouter(Style.Icon(card, choice.Icon, bright and theme.accent or theme.line, IconSize)):AtTopCenterIn(card, y):End()
+        y = y + IconSize + 6
+    end
     if choice.Tag then
         Layouter(CreateLabel(card, choice.Tag, 11, Style.Grey)):AtTopCenterIn(card, y):Over(card, 5):End()
         y = y + 16
     end
-    Layouter(CreateLabel(card, choice.Name, string.len(choice.Name) > 22 and 14 or 16, choice.Off and Style.Grey or Style.White, UIUtil.titleFont))
+    Layouter(CreateLabel(card, choice.Name, string.len(choice.Name) > 22 and 14 or 16, bright and Style.White or Style.Grey, UIUtil.titleFont))
         :AtTopCenterIn(card, y):Over(card, 5):End()
     Layouter(CreateArea(card, choice.Text, CardWidth - 26, height - y - 50, 13)):AtTopCenterIn(card, y + 26):Over(card, 5):End()
-    local foot = choice.Sold and 'Bought' or choice.Price and choice.Price .. ' RQ' or not choice.Off and take or ''
-    Layouter(CreateLabel(card, foot, 14, choice.Off and Style.Grey or Style.Yellow, UIUtil.titleFont)):AtBottomCenterIn(card, 8):Over(card, 5):End()
+    local foot = choice.Foot or choice.Sold and 'Bought' or choice.Price and choice.Price .. ' CC' or bright and take or ''
+    local label = CreateLabel(card, foot, 14, bright and theme.accent or Style.Grey, UIUtil.titleFont)
+    Layouter(label):AtBottomCenterIn(card, 8):Over(card, 5):End()
+    if choice.Price and not choice.Sold then
+        Layouter(Style.Icon(card, 'coins', bright and theme.accent or Style.Grey, 18)):AnchorToLeft(label, 5):AtVerticalCenterIn(label):End()
+    end
     return card
 end
 
 local function CreateButton(panel, number, choice, i)
     local button = CreateClickable(panel, choice.Off, function() Pick(number, i) end)
-    Layouter(CreateLabel(button, choice.Name, 13, choice.Off and Style.Grey or Style.Yellow)):AtCenterIn(button):Over(button, 5):End()
+    Layouter(CreateLabel(button, choice.Name, 13, choice.Off and Style.Grey or Style.Theme().accent)):AtCenterIn(button):Over(button, 5):End()
     return button
 end
 
+--- How wide each stop is on the map of a route.
+local function StopWidth(stops)
+    return math.min(WidestStop, math.floor(MapWidth / table.getn(stops)))
+end
+
+--- The stops of the act that's being played.
+local function StopsOf(run)
+    return RouteData.StopsOf(run.Route.Length, run.Route.Campaign and run.Act)
+end
+
 --- The whole route from left to right, with where the group is and how many voted for what.
-local function CreateMap(panel, route)
+local function CreateMap(panel, route, stops)
+    local theme = Style.Theme()
+    local across = StopWidth(stops)
     local map = Group(panel)
     map:DisableHitTest()
-    local across = NodeWidth + 44
 
+    --- The middle of a place's badge.
     local function At(stop, place)
-        local rows = table.getn(Stops[stop])
-        return (stop - 1) * across, (MapHeight - 16) * (place - 0.5) / rows - NodeHeight / 2 + 4
+        return (stop - 0.5) * across, MapHeight * (place - 0.5) / table.getn(stops[stop]) - 8
     end
-    local function Reachable(stop, place)
-        if stop ~= route.Stop + 1 then
-            return false
-        end
-        for _, to in ipairs(Stops[route.Stop][route.Place].to) do
-            if to == place then
-                return true
-            end
-        end
-        return false
+    local reachable = {}
+    for _, to in ipairs(stops[route.Stop][route.Place].to) do
+        reachable[to] = true
     end
 
-    for stop, places in ipairs(Stops) do
+    for stop, places in ipairs(stops) do
         for place, there in ipairs(places) do
             local x, y = At(stop, place)
+            local here = stop == route.Stop and place == route.Place
+            local ahead = stop == route.Stop + 1 and reachable[place]
             for _, to in ipairs(there.to) do
                 -- There's no such thing as a slanted line here, so it's a row of dots.
                 local toX, toY = At(stop + 1, to)
-                local fromX = x + NodeWidth
-                local here = stop == route.Stop and place == route.Place
-                for dot = 0, 6 do
-                    local spot = UIUtil.CreateBitmapColor(map, here and Style.Yellow or 'ff4a5a60')
-                    Layouter(spot):AtLeftTopIn(map, fromX + (toX - fromX) * (dot + 0.5) / 7 - 1, y + (toY - y) * (dot + 0.5) / 7 + NodeHeight / 2 - 1)
-                        :Width(3):Height(3):Over(map, 2):DisableHitTest():End()
+                local from, count = BadgeSize / 2 + 5, math.floor((across - BadgeSize) / 8)
+                for dot = 0, count - 1 do
+                    local along = from + (across - 2 * from) * dot / math.max(1, count - 1)
+                    local spot = Style.Block(map, here and theme.accent or theme.line, 2)
+                    Layouter(spot):AtLeftTopIn(map, x + along - 1, y + (toY - y) * (along - from) / (across - 2 * from) - 1):Width(3):Height(3):End()
                 end
             end
-            local here = stop == route.Stop and place == route.Place
-            local node = UIUtil.CreateBitmapColor(map, here and 'ff7a6420' or Reachable(stop, place) and 'ff35505c' or 'ff1c2a30')
-            Layouter(node):AtLeftTopIn(map, x, y):Width(NodeWidth):Height(NodeHeight):Over(map, 4):DisableHitTest():End()
+            -- Where the group is, is filled in. Where it can go has a bright edge.
+            local badge = Style.Block(map, here and theme.accent or ahead and theme.over or theme.off, 4)
+            Layouter(badge):AtLeftTopIn(map, x - BadgeSize / 2, y - BadgeSize / 2):Width(BadgeSize):Height(BadgeSize):End()
+            Style.Frame(badge, (here or ahead) and theme.accent or theme.line)
+            local colour = here and 'ff101010' or ahead and Style.White or stop > route.Stop and Style.Grey or theme.line
+            local kind = route.Closed and there.kind == 'workshop' and 'event' or there.kind
+            Layouter(Style.Icon(badge, kind, colour, BadgeSize - 10)):AtCenterIn(badge):End()
             local votes = stop == route.Stop + 1 and route.Votes[place]
-            Layouter(CreateLabel(node, Kinds[there.kind].name .. (votes and ' (' .. votes .. ')' or ''), 12,
-                (here or Reachable(stop, place)) and Style.White or Style.Grey)):AtCenterIn(node):Over(node, 2):End()
+            local name = CreateLabel(map, RouteData.Kinds[kind].name .. (votes and ' (' .. votes .. ')' or ''), 11, (here or ahead) and Style.White or Style.Grey)
+            Layouter(name):AtHorizontalCenterIn(badge):AnchorToBottom(badge, 2):Over(map, 4):End()
         end
     end
-    Layouter(map):Width(across * table.getn(Stops) - 44):Height(MapHeight):End()
+    Layouter(map):Width(across * table.getn(stops)):Height(MapHeight):End()
     return map
 end
 
 local function CreatePanel(parent, screen, run, owned)
+    local theme = Style.Theme()
     local cards, buttons = {}, {}
-    local lines = 1
+    local lines, extra = 1, 0
     for i, choice in ipairs(screen.Choices) do
         table.insert(choice.Button and buttons or cards, i)
         if not choice.Button then
-            lines = math.max(lines, LinesOf(choice.Text))
+            lines = math.max(lines, LinesOf(choice.Text, LettersInLine))
+            extra = math.max(extra, (choice.Icon and IconSize + 6 or 0) + (choice.Tag and 16 or 0))
         end
     end
     local columns = math.min(CardsInRow, math.max(1, table.getn(cards)))
     local rows = math.ceil(table.getn(cards) / columns)
-    local cardHeight = 86 + lines * LineHeight
-    local width = math.max(columns * (CardWidth + Gap) - Gap, screen.Map and 700 or 460)
+    local cardHeight = 76 + extra + lines * LineHeight
+    local mapWidth = screen.Map and StopWidth(StopsOf(run)) * table.getn(StopsOf(run)) or 0
+    local width = math.max(columns * (CardWidth + Gap) - Gap, mapWidth, 480)
     local letters = width / 7
     local oneLine = string.len(screen.Text) <= letters and not string.find(screen.Text, '\n')
-    local textHeight = oneLine and 20 or math.ceil(string.len(screen.Text) / letters + 2) * 18
-    local top = 34 + textHeight + 6 + (screen.Map and MapHeight + 6 or 0)
+    local textHeight = oneLine and 20 or LinesOf(screen.Text, letters) * 18 + 10
+    local top = 42 + textHeight + 6 + (screen.Map and MapHeight + 6 or 0)
     local cardsHeight = rows * (cardHeight + Gap)
     local buttonsInRow = math.floor((width + Gap) / (ButtonWidth + Gap))
     local buttonsHeight = math.ceil(table.getn(buttons) / buttonsInRow) * (ButtonHeight + 8)
@@ -172,12 +203,17 @@ local function CreatePanel(parent, screen, run, owned)
     Layouter(panel):AtCenterIn(parent, 30):Width(width + 16):Height(top + cardsHeight + buttonsHeight + 40):Over(parent, 50):End()
     -- Clicks beside the cards shouldn't reach the ground behind.
     panel.HandleEvent = function(self, event) return event.Type == 'ButtonPress' end
+    Layouter(Style.Block(panel, theme.dark, 1)):Fill(panel):End()
 
-    Layouter(CreateLabel(panel, screen.Title, 22, Style.White, UIUtil.titleFont)):AtTopCenterIn(panel, 0):Over(panel, 5):End()
+    local title = CreateLabel(panel, screen.Title, 22, theme.accent, UIUtil.titleFont)
+    Layouter(title):AtTopCenterIn(panel, 2):Over(panel, 5):End()
+    Layouter(Style.Emblem(panel, 36)):AtLeftTopIn(panel, 6, -2):End()
+    Layouter(Style.Emblem(panel, 36)):AtRightTopIn(panel, 6, -2):End()
+    Layouter(Style.Block(panel, theme.line, 3)):AtLeftTopIn(panel, 8, 36):AtRightIn(panel, 8):Height(1):End()
     local text = oneLine and CreateLabel(panel, screen.Text, 14, Style.Grey) or CreateArea(panel, screen.Text, width - 20, textHeight, 14)
-    Layouter(text):AtTopCenterIn(panel, 32):Over(panel, 5):End()
+    Layouter(text):AtTopCenterIn(panel, 41):Over(panel, 5):End()
     if screen.Map then
-        Layouter(CreateMap(panel, run.Route)):AtTopCenterIn(panel, 34 + textHeight + 6):Over(panel, 5):End()
+        Layouter(CreateMap(panel, run.Route, StopsOf(run))):AtTopCenterIn(panel, 42 + textHeight + 6):Over(panel, 5):End()
     end
 
     for at, i in ipairs(cards) do

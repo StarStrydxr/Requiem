@@ -2,18 +2,26 @@
 -- profile (modules/ui/Saves.lua), and to continue it's sent back and unpacked here. Players can edit
 -- their profile, so anything in it can be wrong: a run that isn't possible is refused.
 
+local Burdens = import('/mods/requiem/modules/sim/Burdens.lua')
 local Commander = import('/mods/requiem/modules/sim/Commander.lua')
 local Events = import('/mods/requiem/modules/sim/Events.lua')
+local Expedition = import('/mods/requiem/modules/sim/Expedition.lua')
 local Modules = import('/mods/requiem/modules/sim/Modules.lua')
 local Random = import('/mods/requiem/modules/sim/Random.lua')
 local Relics = import('/mods/requiem/modules/sim/Relics.lua')
 local Route = import('/mods/requiem/modules/sim/Route.lua')
+local RouteData = import('/mods/requiem/data/route.lua')
+local Story = import('/mods/requiem/modules/sim/Story.lua')
+local Strength = import('/mods/requiem/data/opponents.lua').Strength
 local Tech = import('/mods/requiem/modules/sim/Tech.lua')
 local Wallet = import('/mods/requiem/modules/sim/Wallet.lua')
 
 -- Raise it when the table changes, so that older saves are refused instead of misread.
-local Format = 1
-local MostRq = 100000
+local Format = 3
+local MostCoins = 100000
+local MostLoad = 100000
+
+local Modes = { roguelike = true, expedition = true, campaign = true }
 
 local function ImprovedOf(owner, army)
     local improved = {}
@@ -26,11 +34,12 @@ local function ImprovedOf(owner, army)
 end
 
 --- The run as it is between two stops.
----@param act number
+---@param run { Act: number, From: number, Mode: string, Difficulty: string } modules/sim/Run.lua's own
 ---@param armies number[] the players', in order
 ---@param done boolean the act is over, and the next one starts afresh
 ---@return table
-function Pack(act, armies, done)
+function Pack(run, armies, done)
+    local acts, length = Route.Shape()
     local players = {}
     for number, army in ipairs(armies) do
         Commander.Remember(army)
@@ -41,12 +50,20 @@ function Pack(act, armies, done)
             BetterRelics = ImprovedOf(Relics, army),
             Modules = Modules.OwnedBy(army),
             BetterModules = ImprovedOf(Modules, army),
-            Rq = Wallet.Of(army),
+            Coins = Wallet.Of(army),
         }
     end
     return {
         Format = Format,
-        Act = done and act + 1 or act,
+        Mode = run.Mode,
+        Difficulty = run.Difficulty,
+        From = run.From,
+        Burdens = Burdens.Pack(),
+        Load = Expedition.LoadNow(),
+        Flags = Story.Pack(),
+        Act = done and run.Act + 1 or run.Act,
+        Acts = acts,
+        Length = length,
         Route = not done and Route.Pack() or nil,
         Random = Random.State(),
         Pressure = Events.PressureNow(),
@@ -74,15 +91,28 @@ local function GiveAll(owner, army, ids, improved)
     return true
 end
 
---- Puts a saved run back. Everyone starts with nothing before this.
+--- What a saved run is like as a whole, or nil if it can't be read.
+---@param saved any
+---@return number? length how many stops an act has
+---@return number? acts
+function ShapeOf(saved)
+    if type(saved) ~= 'table' or saved.Format ~= Format or type(saved.Players) ~= 'table' or type(saved.Act) ~= 'number'
+        or type(saved.Mode) ~= 'string' or not Modes[saved.Mode]
+        or type(saved.Difficulty) ~= 'string' or not Strength.difficulty[saved.Difficulty]
+        or type(saved.From) ~= 'number' or saved.From ~= math.floor(saved.From) or saved.From < 1 or saved.From > saved.Act
+        or type(saved.Length) ~= 'number' or not RouteData.Routes[saved.Length]
+        or type(saved.Acts) ~= 'number' or saved.Acts ~= math.floor(saved.Acts) or saved.Acts < 1 or saved.Acts > RouteData.MostActs then
+        return
+    end
+    return saved.Length, saved.Acts
+end
+
+--- Puts a saved run back, one that `ShapeOf` could read. Everyone starts with nothing before this.
 ---@param act number the act this map is for
 ---@param armies number[]
 ---@param saved any
 ---@return string? problem why it can't be continued here, or nil
 function Unpack(act, armies, saved)
-    if type(saved) ~= 'table' or saved.Format ~= Format or type(saved.Players) ~= 'table' or type(saved.Act) ~= 'number' then
-        return 'There is no saved run, or it is from another version of the mod.'
-    end
     if saved.Act ~= act then
         return 'This run goes on in act ' .. saved.Act .. '. Start it on that map.'
     end
@@ -90,6 +120,11 @@ function Unpack(act, armies, saved)
         return 'This run has ' .. table.getn(saved.Players) .. ' player(s). Continue it with as many, in the same order.'
     end
     local broken = 'This saved run is damaged.'
+    -- Burdens come first: they change what kind of place some of the route is.
+    if not Burdens.StartRun(saved.Burdens) or not Story.StartRun(saved.Flags) then
+        return broken
+    end
+    Expedition.StartRun(type(saved.Load) == 'number' and math.max(0, math.min(MostLoad, saved.Load)) or 0)
     for number, army in ipairs(armies) do
         local player = saved.Players[number]
         if type(player) ~= 'table' or type(player.Commander) ~= 'table' then
@@ -98,7 +133,7 @@ function Unpack(act, armies, saved)
         if player.Commander.UnitId ~= Commander.UnitIdOf(army) then
             return ArmyBrains[army].Nickname .. ' played another faction in this run.'
         end
-        if type(player.Rq) ~= 'number' or player.Rq < 0 or player.Rq > MostRq or player.Rq ~= math.floor(player.Rq) then
+        if type(player.Coins) ~= 'number' or player.Coins < 0 or player.Coins > MostCoins or player.Coins ~= math.floor(player.Coins) then
             return broken
         end
         -- The commander's items come with its own part, so relics find them given already.
@@ -107,7 +142,7 @@ function Unpack(act, armies, saved)
             or not GiveAll(Modules, army, player.Modules, player.BetterModules) then
             return broken
         end
-        Wallet.Set(army, player.Rq)
+        Wallet.Set(army, player.Coins)
     end
     if saved.Route and not Route.Unpack(act, saved.Route) or not Random.Restore(saved.Random) then
         return broken

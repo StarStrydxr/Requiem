@@ -1,6 +1,7 @@
 -- One fight, from the moment the players have gated in until its goal is done or lost.
 -- What fights there are is data: /mods/requiem/data/sectors.lua.
 
+local Burdens = import('/mods/requiem/modules/sim/Burdens.lua')
 local Commander = import('/mods/requiem/modules/sim/Commander.lua')
 local Data = import('/mods/requiem/data/sectors.lua')
 local Enemies = import('/mods/requiem/modules/sim/Enemies.lua')
@@ -10,7 +11,7 @@ local Places = import('/mods/requiem/modules/sim/Places.lua')
 local Random = import('/mods/requiem/modules/sim/Random.lua')
 local Waves = import('/mods/requiem/data/opponents.lua').Waves
 
--- The fight being played. modules/sim/Goals.lua says what goals keep in it. Besides that: Act,
+-- The fight being played. modules/sim/Goals.lua says what goals keep in it. Besides that: Name, Text, Act,
 -- Strength (of its waves), Area, NextWave (when it comes), Bonus (its bonus goal), BonusState.
 local Now
 
@@ -21,22 +22,24 @@ end
 
 --- Starts a fight. The players and their bases are in place.
 ---@param data table the fight, from data/sectors.lua
----@param setup { Act: number, Sector: number, Humans: number[], Strength: number, Area: table }
+---@param setup { Act: number, Here: { Sector: number, Group: number }, Humans: number[], Strength: number, Area: table, Name: string?, Text: string? }
 function Start(data, setup)
     Now = {
         Data = data,
+        Name = setup.Name or data.name,
+        Text = setup.Text or data.text,
         Act = setup.Act,
-        Sector = setup.Sector,
+        Here = setup.Here,
         Humans = setup.Humans,
         Strength = setup.Strength,
         Area = setup.Area,
         Seconds = 0,
-        NextWave = Waves[setup.Act].first,
+        NextWave = math.floor(Waves[setup.Act].first * Burdens.Of('haste', 1)),
         Units = {},
     }
-    Log.Info('fight ' .. data.id .. ' starts in sector ' .. setup.Sector .. ', strength ' .. string.format('%.2f', setup.Strength))
+    Log.Info('fight ' .. data.id .. ' starts in sector ' .. setup.Here.Sector .. ', places from ' .. (setup.Here.Group == 1 and 1 or 5) .. ', strength ' .. string.format('%.2f', setup.Strength))
     for number in ipairs(setup.Humans) do
-        Enemies.Settle(number, Places.OfOpponent(setup.Sector, number), Places.OfPlayer(setup.Sector, number), data.base)
+        Enemies.Settle(number, Places.OfOpponent(setup.Here, number), Places.OfPlayer(setup.Here, number), data.base)
     end
     local start = Goals.Main[data.goal].Start
     if start then
@@ -75,8 +78,8 @@ end
 
 --- Every opponent sends its next wave now.
 function SendWaves()
-    Now.NextWave = Now.Seconds + Waves[Now.Act].every
-    local flanks = Places.Flanks(Now.Sector, Now.Area)
+    Now.NextWave = Now.Seconds + math.floor(Waves[Now.Act].every * Burdens.Of('haste', 1))
+    local flanks = Places.Flanks(Now.Here, Now.Area, table.getn(Now.Humans))
     for _, opponent in ipairs(Enemies.Active()) do
         Enemies.SendWave(opponent, Now.Act, Now.Strength, flanks)
     end
@@ -135,8 +138,8 @@ function Describe()
     local bonus = Goals.Bonus[Now.Bonus.id]
     local state = Now.BonusState or bonus.Text and bonus.Text(Now, Now.Bonus)
     return {
-        Name = Now.Data.name,
-        Text = Now.Data.text,
+        Name = Now.Name,
+        Text = Now.Text,
         Goal = Goals.Main[Now.Data.goal].Text(Now),
         Bonus = 'Bonus: ' .. Now.Bonus.text .. (state and ' (' .. state .. ')' or ''),
         BonusState = Now.BonusState,

@@ -2,9 +2,10 @@
 -- technologies, relics, base modules and blueprints. For each kind:
 --
 --   Available(army)    the ids that player could be offered now
---   Describe(id)       { name, text, price }
+--   Describe(id)       { name, text, price }: what it costs without any burdens
 --   Give(army, id)
 
+local Burdens = import('/mods/requiem/modules/sim/Burdens.lua')
 local Commander = import('/mods/requiem/modules/sim/Commander.lua')
 local Modules = import('/mods/requiem/modules/sim/Modules.lua')
 local Random = import('/mods/requiem/modules/sim/Random.lua')
@@ -55,9 +56,15 @@ function Roll(army, kind, count)
     return Random.Some(Kinds[kind].Available(army), count)
 end
 
+--- What one of them costs this player's run.
+---@return number
+function PriceOf(army, kind, id)
+    return math.ceil(Kinds[kind].Describe(army, id).price * Burdens.Of('prices', 1))
+end
+
 --- One of them as a choice on a screen.
 ---@return table
 function Card(army, kind, id)
     local good = Kinds[kind].Describe(army, id)
-    return { Tag = Kinds[kind].Tag, Name = good.name, Text = good.text }
+    return { Icon = kind, Tag = Kinds[kind].Tag, Name = good.name, Text = good.text }
 end

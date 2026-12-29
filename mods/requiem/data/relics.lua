@@ -6,8 +6,9 @@
 --             commander. Not offered to a commander it names none for
 --   effect    something modules/sim/Relics.lua does itself
 --
+--   faction   only its players are offered it, once their service has reached `level` (data/service.lua)
 --   id        permanent: saved runs name it. Never rename or reuse one
---   price     what the merchant asks, in RQ
+--   price     what the merchant asks, in Coalition Coins
 --   better    what a workshop makes of it: another text, and another buff, damage or item. An effect has it
 --             in modules/sim/Relics.lua
 
@@ -90,6 +91,7 @@ Relics = {
         item = {
             uel0001 = 'HeavyAntiMatterCannon', ual0001 = 'HeatSink',
             url0001 = 'CoolingUpgrade', xsl0001 = 'RateOfFire',
+            rcl0001 = 'Overbore',
         },
     },
     {
@@ -148,9 +150,89 @@ Relics = {
     {
         id = 'quartermaster',
         price = 100,
-        better = { text = 'You earn 50% more RQ.' },
+        better = { text = 'You earn 50% more Coalition Coins.' },
         name = 'Quartermaster',
-        text = 'You earn 25% more RQ.',
+        text = 'You earn 25% more Coalition Coins.',
         effect = 'quartermaster',
+    },
+
+    -- One faction's own. Each opens with service to it.
+    {
+        id = 'bulwark',
+        faction = 'UEF', level = 3,
+        price = 90,
+        better = { text = 'Your buildings have 80% more health.', buff = { MaxHealth = { Add = 0, Mult = 1.8 } } },
+        name = 'Reinforced concrete',
+        text = 'Your buildings have 40% more health.',
+        buff = { MaxHealth = { Add = 0, Mult = 1.4 } },
+        on = function() return categories.STRUCTURE - categories.WALL end,
+    },
+    {
+        id = 'armoured_escort',
+        faction = 'UEF', level = 5,
+        price = 120,
+        better = { text = 'Four T2 tanks gate in with you at every sector.' },
+        name = 'Armoured escort',
+        text = 'Two T2 tanks gate in with you at every sector.',
+        effect = 'armoured_escort',
+    },
+    {
+        id = 'harmonic_reactors',
+        faction = 'Aeon', level = 3,
+        price = 80,
+        better = { text = 'Your power generators produce 80% more.', buff = { EnergyProduction = { Add = 0, Mult = 1.8 } } },
+        name = 'Harmonic reactors',
+        text = 'Your power generators produce 40% more.',
+        buff = { EnergyProduction = { Add = 0, Mult = 1.4 } },
+        on = function() return categories.STRUCTURE * categories.ENERGYPRODUCTION end,
+    },
+    {
+        id = 'long_reach',
+        faction = 'Aeon', level = 5,
+        price = 120,
+        better = { text = 'Your tanks and bots reach 30% further.', buff = { MaxRadius = { Add = 0, Mult = 1.3 } } },
+        name = 'Focused emitters',
+        text = 'Your tanks and bots reach 15% further.',
+        buff = { MaxRadius = { Add = 0, Mult = 1.15 } },
+        on = function() return categories.MOBILE * categories.LAND * categories.DIRECTFIRE - categories.COMMAND end,
+    },
+    {
+        id = 'living_walls',
+        faction = 'Cybran', level = 3,
+        price = 80,
+        better = { text = 'Your buildings repair 30 health a second by themselves.', buff = { Regen = { Add = 30, Mult = 1 } } },
+        name = 'Repair protocols',
+        text = 'Your buildings repair 12 health a second by themselves.',
+        buff = { Regen = { Add = 12, Mult = 1 } },
+        on = function() return categories.STRUCTURE - categories.WALL end,
+    },
+    {
+        id = 'parallel_minds',
+        faction = 'Cybran', level = 5,
+        price = 110,
+        better = { text = 'Your engineers and your commander build twice as fast.', buff = { BuildRate = { Add = 0, Mult = 2 } } },
+        name = 'Parallel minds',
+        text = 'Your engineers and your commander build 40% faster.',
+        buff = { BuildRate = { Add = 0, Mult = 1.4 } },
+        on = function() return categories.MOBILE * categories.ENGINEER + categories.COMMAND end,
+    },
+    {
+        id = 'unbroken',
+        faction = 'Seraphim', level = 3,
+        price = 90,
+        better = { text = 'Your commander repairs 70 more health a second by itself.', buff = { Regen = { Add = 70, Mult = 1 } } },
+        name = 'Unbroken vessel',
+        text = 'Your commander repairs 30 more health a second by itself.',
+        buff = { Regen = { Add = 30, Mult = 1 } },
+        on = function() return categories.COMMAND end,
+    },
+    {
+        id = 'tribute',
+        faction = 'Seraphim', level = 5,
+        price = 110,
+        better = { text = 'You start every sector with 650 mass and 8,000 energy.' },
+        name = 'Standing tribute',
+        text = 'You start every sector with 400 mass.',
+        effect = 'tribute',
     },
 }

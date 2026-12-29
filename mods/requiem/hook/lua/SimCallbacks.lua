@@ -19,6 +19,13 @@ do
         end
     end
 
+    Callbacks.RequiemRecord = function(data)
+        local army = GetCurrentCommandSourceArmy()
+        if army and data and ScenarioInfo.requiem then
+            import(Requiem .. 'Run.lua').TakeRecord(army, data.Record)
+        end
+    end
+
     Callbacks.RequiemContinue = function(data)
         local army = GetCurrentCommandSourceArmy()
         if army and data and ScenarioInfo.requiem then

@@ -15,7 +15,7 @@ Requiem is a roguelike mod for Supreme Commander: Forged Alliance, in FAF's Lua.
 - **Everyone's game must agree.** Never loop over a table keyed by units, tables or functions where order matters. In the sim, no clock, no player settings, and random numbers only from `Random.lua`. The interface asks through a `SimCallback`, and the sim checks and decides.
 - **Don't change FAF's files.** Extend them in `hook/lua/`, as little as possible.
 - **Don't add mod code to rts-core-engine.** General engine improvements go there as their own pull requests, by its own rules.
-- **The maps are made by `dev/maps.py`.** Change that and run it, never the maps themselves.
+- **The maps are made by `dev/maps.py`**, out of land from the Neroxis Map Generator, and the icons by `dev/icons.py`. Change those and run them, never what they made.
 - **Ids are for ever.** Saved runs name them. If what `Save.lua` packs changes, raise its `Format`.
 - **No game files in this repository:** no models, textures, sounds, maps or scripts copied from the game.
 
@@ -35,7 +35,7 @@ The original game runs a changed Lua 5.0.
 ## Checking work
 
 1. `python tests/run.py` (needs `pip install lupa`). It uses stand-ins for the game, so passing it doesn't show that something works in it.
-2. `dev\install.bat`, then `python tests/engine.py --engine <your engine>`. It plays whole acts in the real engine without a window, in about a minute.
+2. `dev\install.bat`, then `python tests/engine.py --engine <your engine>`. It plays whole acts in the real engine without a window, in a few minutes.
 3. `dev\play.bat` for anything on screen, and to feel how it plays.
 4. `dev/balance.lua` before and after a change to how strong anything is.
 

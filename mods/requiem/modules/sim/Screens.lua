@@ -2,7 +2,8 @@
 -- a time, and the interface shows it (modules/ui/Screens.lua). A screen is:
 --
 --   Title, Text   what it says at the top
---   Choices       { Name, Text, Tag, Price, Off (can't be chosen), Button (shown as a small button) }
+--   Choices       { Name, Text, Tag, Price, Off (can't be chosen), Icon (one of those in textures/icons),
+--                 Button (shown as a small button) }
 --   Take          what's written on a card that can be chosen, if it isn't "Take"
 --   Map           the route, if that's what is being chosen from
 --   OnPick        called with the army and which choice. Returns the player's next screen, or nil

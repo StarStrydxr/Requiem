@@ -8,6 +8,8 @@ local Log = import('/mods/requiem/modules/sim/Log.lua')
 
 -- What the relics with an effect do, before and after a workshop.
 local VanguardSize = { 6, 12 }
+local EscortSize = { 2, 4 }
+local Tribute = { { mass = 400, energy = 0 }, { mass = 650, energy = 8000 } }
 local CorpsSize = { 4, 8 }
 local Earnings = { 1.25, 1.5 }
 local WindsPerSector = { 1, 2 }
@@ -20,6 +22,9 @@ local Owned, Improved = {}, {}
 
 -- army -> how often second wind was used in this sector
 local WindsUsed = {}
+
+-- army -> true while its tribute hasn't come yet
+local AwaitsTribute = {}
 
 local function BuffName(id, improved)
     return 'Requiem_' .. id .. (improved and '_improved' or '')
@@ -109,14 +114,25 @@ function TakeNewest(army)
     return id
 end
 
+--- Whether a relic does anything for a player's faction and its commander.
+---@return boolean
+function Suits(army, id)
+    local relic = Find(id)
+    if relic.faction and relic.faction ~= import('/mods/requiem/modules/sim/Record.lua').FactionOf(army) then
+        return false
+    end
+    return not relic.item or relic.item[Commander.UnitIdOf(army)] ~= nil
+end
+
 --- The relics a player could be offered now.
 ---@return string[]
 function Available(army)
+    -- That file imports this one, so it can't be asked for any earlier.
+    local level = import('/mods/requiem/modules/sim/Record.lua').LevelOf(army)
     local ids = {}
     for _, relic in ipairs(Data.Relics) do
-        if not Has(army, relic.id) then
-            local item = relic.item and relic.item[Commander.UnitIdOf(army)]
-            if not relic.item or item and Commander.Fits(army, item) then
+        if not Has(army, relic.id) and Suits(army, relic.id) and (relic.level or 0) <= level then
+            if not relic.item or Commander.Fits(army, relic.item[Commander.UnitIdOf(army)]) then
                 table.insert(ids, relic.id)
             end
         end
@@ -152,7 +168,8 @@ function EarningsOf(army)
     return Earnings[Level(army, 'quartermaster')] or 1
 end
 
-local function PlaceUnits(brain, id, count)
+--- Places units for a player around where they arrived.
+function PlaceUnits(brain, id, count)
     local x, z = brain:GetArmyStartPos()
     for _ = 1, count do
         if not brain:CreateUnitNearSpot(id, x, z) then
@@ -177,7 +194,9 @@ end
 ---@param brain AIBrain
 function OnSector(army, brain)
     WindsUsed[army] = 0
+    AwaitsTribute[army] = true
     PlaceUnits(brain, Enemies.Units.tank[brain:GetFactionIndex()], VanguardSize[Level(army, 'vanguard')] or 0)
+    PlaceUnits(brain, Enemies.Units.heavy_tank[brain:GetFactionIndex()], EscortSize[Level(army, 'armoured_escort')] or 0)
     PlaceUnits(brain, Engineers[brain:GetFactionIndex()], CorpsSize[Level(army, 'engineer_corps')] or 0)
 end
 
@@ -201,6 +220,13 @@ function Update(army, brain)
             end
         end
     end
+    -- Not as they arrive: what can hold it is only counted a moment later.
+    local tribute = Tribute[Level(army, 'tribute')]
+    if AwaitsTribute[army] and tribute then
+        brain:GiveResource('MASS', tribute.mass)
+        brain:GiveResource('ENERGY', tribute.energy)
+    end
+    AwaitsTribute[army] = nil
     local winds = WindsPerSector[Level(army, 'second_wind')]
     if winds and WindsUsed[army] < winds and Commander.IsAlive(army) then
         local unit = Commander.UnitOf(army)

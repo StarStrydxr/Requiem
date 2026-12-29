@@ -5,6 +5,7 @@
 local Commander = import('/mods/requiem/modules/sim/Commander.lua')
 local Data = import('/mods/requiem/data/sectors.lua')
 local Enemies = import('/mods/requiem/modules/sim/Enemies.lua')
+local Factions = import('/mods/requiem/data/enemies.lua').Factions
 local Places = import('/mods/requiem/modules/sim/Places.lua')
 local Relics = import('/mods/requiem/modules/sim/Relics.lua')
 local Route = import('/mods/requiem/modules/sim/Route.lua')
@@ -16,7 +17,9 @@ local Wallet = import('/mods/requiem/modules/sim/Wallet.lua')
 local Act = Run.State().Act
 local Players = Run.Players()
 local Army = Players[1]
-local Boss = Data.Bosses[Act]
+-- The boss of this act in a longer run, and the one it has as a run's last act.
+local Last = Data.Bosses[table.getn(Data.Bosses)]
+local Boss = Act < table.getn(Data.Bosses) and Data.Bosses[Act] or nil
 local Failed = 0
 
 local function Check(what, ok)
@@ -42,15 +45,16 @@ end
 
 --- Goes to a fight: the route is changed so that the fight is on it.
 local function GoTo(fight)
-    local stop = fight == Boss and 5 or 2
+    local boss = fight == Boss or fight == Last
+    local stop = boss and 5 or 2
     local kinds = { fight = 2, elite = 1 }
-    local place = fight == Boss and 1 or kinds.fight
+    local place = boss and 1 or kinds.fight
     for _, elite in ipairs(Data.Elites) do
         place = fight == elite and kinds.elite or place
     end
-    local rolled = { { 'landing' }, { 'pack', 'landing' }, { 'pack', 'landing' }, {}, { Boss.id } }
+    local rolled = { { 'landing' }, { 'pack', 'landing' }, { 'pack', 'landing' }, {}, { Last.id } }
     rolled[stop][place] = fight.id
-    Route.Unpack(Act, { Stop = 1, Place = 1, Rolled = rolled })
+    Route.Unpack(Act, { Stop = 1, Place = 1, Rolled = rolled, Order = { 1, 2, 3, 4 } })
     Screens.CloseAll()
     Run.GoTo(stop, place)
     WaitSeconds(5)
@@ -91,7 +95,7 @@ function Finish.protect(fight)
 end
 
 function Finish.seize(fight)
-    local middle = Places.Middle(Sector.State().Sector)
+    local middle = Places.Middle(Sector.State().Here)
     local tank = ArmyBrains[Army]:CreateUnitNearSpot('uel0201', middle[1], middle[2])
     tank:SetCanTakeDamage(false)
     WaitSeconds(3)
@@ -124,6 +128,73 @@ local function CheckRelics()
     Check('long sights', math.abs(barrel:GetMaxRadius() - barrel.Blueprint.MaxRadius * 1.25) < 0.01)
 end
 
+--- The mod's own faction as the enemy, and each of its units.
+local function CheckReclaimed()
+    Enemies.FightOnly(table.getn(Factions))
+    GoTo(Data.Fights[1])
+    Enemies.FightOnly(nil)
+    local opponent = Enemies.Active()[1]
+    Check('the enemy is The Reclaimed', Factions[opponent.Faction] == 'The Reclaimed')
+    local units = {}
+    for _, id in ipairs({ 'rcl0101', 'rcl0103', 'rcl0104', 'rcl0105', 'rcl0106', 'rcl0201', 'rca0101', 'rca0102', 'rca0103', 'rca0105', 'rca0107',
+        'rcl0111', 'rcl0202', 'rcl0205', 'rcl0208', 'rcl0209', 'rca0104', 'rca0202', 'rca0203', 'rca0204' }) do
+        local unit = opponent.Brain:CreateUnitNearSpot(id, opponent.At[1], opponent.At[2])
+        Check(id .. ' arrives', unit and unit:GetHealth() == unit.Blueprint.Defense.MaxHealth)
+        table.insert(units, unit)
+    end
+    WaitSeconds(1)
+    local from = {}
+    for i, unit in ipairs(units) do
+        from[i] = unit:GetPosition()
+        from[i] = { from[i][1], from[i][3] }
+    end
+    Sector.SendWaves()
+    IssueAggressiveMove(units, Commander.UnitOf(Army):GetPosition())
+    WaitSeconds(8)
+    for i, unit in ipairs(units) do
+        local at = not unit.Dead and unit:GetPosition()
+        Check(unit.UnitId .. ' goes where it is sent', at and VDist2(at[1], at[3], from[i][1], from[i][2]) > 4)
+    end
+    -- What they've dropped would still burn when a later fight starts in the same place.
+    for _, unit in ipairs(units) do
+        if not unit.Dead then
+            unit:Destroy()
+        end
+    end
+
+    -- Its base, and the buildings a player will have one day. The naval ones need water.
+    local first = opponent.Brain:CreateUnitNearSpot('rcb0101', opponent.At[1], opponent.At[2])
+    Check('a support factory needs an HQ', not first:CanBuild('zcb9501'))
+    for _, id in ipairs({ 'rcb0101', 'rcb0102', 'rcb0201', 'rcb0202', 'zcb9501', 'zcb9502', 'rcb1101', 'rcb1105', 'rcb1106', 'rcb2101', 'rcb2104', 'rcb3101', 'rcb5101' }) do
+        local building = opponent.Brain:CreateUnitNearSpot(id, opponent.At[1], opponent.At[2])
+        Check(id .. ' stands', building and building:GetHealth() == building.Blueprint.Defense.MaxHealth)
+    end
+    Check('they build in their own factories', table.getn(opponent.Brain:GetListOfUnits(categories.RECLAIMED * categories.FACTORY, false)) > 1)
+
+    -- Both T1 factories turn into their HQs, and with those standing into support factories. Fast, or it
+    -- would take minutes.
+    for _, upgrade in ipairs({ { 'rcb0101', 'rcb0201' }, { 'rcb0102', 'rcb0202' }, { 'rcb0101', 'zcb9501' }, { 'rcb0102', 'zcb9502' } }) do
+        local old, new = upgrade[1], upgrade[2]
+        local factory = opponent.Brain:CreateUnitNearSpot(old, opponent.At[1], opponent.At[2])
+        opponent.Brain:GiveStorage('MASS', 5000)
+        opponent.Brain:GiveStorage('ENERGY', 50000)
+        opponent.Brain:GiveResource('MASS', 5000)
+        opponent.Brain:GiveResource('ENERGY', 50000)
+        local before = opponent.Brain:GetCurrentUnits(categories[new])
+        factory:SetBuildRate(1000)
+        IssueUpgrade({ factory }, new)
+        WaitSeconds(5)
+        Check(old .. ' upgrades to ' .. new, factory:BeenDestroyed() and opponent.Brain:GetCurrentUnits(categories[new]) == before + 1)
+    end
+
+    -- Their commander is a boss like the others.
+    Enemies.FightOnly(table.getn(Factions))
+    GoTo(Boss or Last)
+    Enemies.FightOnly(nil)
+    local boss = Sector.State().Units[1]
+    Check('their commander is the boss, with its gun', boss and boss.UnitId == 'rcl0001' and boss:HasEnhancement('Overbore'))
+end
+
 --- Whether a player's next commander arrives with the gun relic's upgrade. The elites before this may
 --- have given them first-stage RAS too.
 local function StartsWithGun(army)
@@ -153,8 +224,8 @@ local function CheckDeaths()
         Run.EndSector('won')
         WaitSeconds(1)
         local screen = Screens.Describe(army)
-        Check(expected[1] .. ': the player is told', screen and screen.Title == 'Your commander fell')
-        Check(expected[1] .. ': RQ', Wallet.Of(army) == expected[2])
+        Check(expected[1] .. ': the player is told', screen and table.getn(screen.Choices) == 1)
+        Check(expected[1] .. ': coins', Wallet.Of(army) == expected[2])
         Check(expected[1] .. ': relic', Relics.Has(army, 'gun') == expected[3])
         Check(expected[1] .. ': the other is paid and rewarded', Screens.Describe(Army).Title == 'Choose a technology')
     end
@@ -164,10 +235,25 @@ local function CheckDeaths()
     Check('a new commander arrived, without what was lost', Commander.IsAlive(army) and not StartsWithGun(army))
 end
 
+--- What's asked before the first fight: the first of everything.
+local function Muster()
+    while Phase() ~= 'sector' do
+        for _, army in ipairs(Players) do
+            local screen = Screens.Describe(army)
+            if screen then
+                Screens.Pick(army, screen.Number, 1)
+            end
+        end
+        WaitSeconds(0.5)
+    end
+end
+
 ForkThread(function()
+    Muster()
     WaitSeconds(4)
     CheckRelics()
-    for _, list in ipairs({ Data.Fights, Data.Elites, { Boss } }) do
+    CheckReclaimed()
+    for _, list in ipairs({ Data.Fights, Data.Elites, { Boss or Last }, { Last } }) do
         for _, fight in ipairs(list) do
             GoTo(fight)
             for _, army in ipairs(Players) do

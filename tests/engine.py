@@ -35,21 +35,26 @@ def script(name):
 
 def on_map(act, players=1):
     """An act's map, with every slot of these played by a person. Only the first has an interface."""
-    return ["--map", f"/maps/requiem_act{act}.v0001/requiem_act{act}_scenario.lua", "--armies", str(players), "--no-ai", "--victory", "sandbox"]
+    folder = next((HERE.parent / "maps").glob(f"requiem_act{act}.v*")).name
+    return ["--map", f"/maps/{folder}/requiem_act{act}_scenario.lua", "--armies", str(players), "--no-ai", "--victory", "sandbox"]
 
 
 def tests():
     """Name -> the options that run it. Each stops by itself, or after its --ticks."""
-    full_run = ["--headless", "--ticks", "3000", "--script", str(script("full_run"))]
+    full_run = ["--headless", "--ticks", "4000", "--script", str(script("full_run"))]
     found = {f"full_run_act{act}_{faction}": on_map(act) + ["--faction", faction] + full_run for act, faction in
-             ((1, "uef"), (1, "aeon"), (1, "cybran"), (1, "seraphim"), (2, "cybran"), (3, "aeon"))}
+             ((1, "uef"), (1, "aeon"), (1, "cybran"), (1, "seraphim"), (2, "cybran"), (3, "aeon"), (4, "uef"), (5, "seraphim"))}
     found["full_run_eight_players"] = on_map(1, 8) + full_run
-    for act in (1, 2, 3):
-        found[f"goals_act{act}"] = on_map(act, 2) + ["--headless", "--ticks", "4000", "--script", str(script("goals"))]
+    for act in range(1, 6):
+        found[f"goals_act{act}"] = on_map(act, 2) + ["--headless", "--ticks", "5000", "--script", str(script("goals"))]
     # In real time, or the interface's clicks would be too late for the game.
+    for act in range(1, 4):
+        found[f"expedition_act{act}"] = on_map(act) + ["--headless", "--ticks", "4000", "--script", str(script("expedition"))]
+    for act in range(1, 6):
+        found[f"campaign_act{act}"] = on_map(act) + ["--headless", "--ticks", "7000", "--script", str(script("campaign"))]
     found["interface"] = on_map(1) + ["--headless-with-ui", "--faction", "uef", "--ticks", "900", "--speed", "4",
                                       "--ui-lua=" + script("interface").read_text(encoding="utf-8")]
-    found["two_computers"] = on_map(2, 2) + ["--headless-with-ui", "--ticks", "4000", "--script", str(script("goals"))]
+    found["two_computers"] = on_map(2, 2) + ["--headless-with-ui", "--ticks", "5000", "--script", str(script("goals"))]
     return found
 
 

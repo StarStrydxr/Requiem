@@ -4,6 +4,7 @@ local Data = import('/mods/requiem/data/events.lua')
 local Goods = import('/mods/requiem/modules/sim/Goods.lua')
 local Log = import('/mods/requiem/modules/sim/Log.lua')
 local Random = import('/mods/requiem/modules/sim/Random.lua')
+local Story = import('/mods/requiem/modules/sim/Story.lua')
 local Wallet = import('/mods/requiem/modules/sim/Wallet.lua')
 
 -- How much stronger the next fight's enemy is.
@@ -32,17 +33,20 @@ end
 --- Does what an option says.
 ---@return string? result what the player is told, or nil if they can't afford it
 local function Do(army, option)
-    local results = {}
-    if option.rq and option.rq < 0 then
-        if not Wallet.Pay(army, -option.rq) then
+    local results = { option.result }
+    if option.flag then
+        Story.Set(option.flag)
+    end
+    if option.coins and option.coins < 0 then
+        if not Wallet.Pay(army, -option.coins) then
             return
         end
-    elseif option.rq then
-        table.insert(results, 'You have ' .. Wallet.Earn(army, option.rq) .. ' RQ more.')
+    elseif option.coins then
+        table.insert(results, 'You have ' .. Wallet.Earn(army, option.coins) .. ' CC more.')
     end
     if option.gamble then
         if Random.Next() < option.gamble[1] then
-            table.insert(results, 'It works: ' .. Wallet.Earn(army, option.gamble[2]) .. ' RQ.')
+            table.insert(results, 'It works: ' .. Wallet.Earn(army, option.gamble[2]) .. ' CC.')
         else
             table.insert(results, 'Nothing comes back.')
         end
@@ -73,7 +77,8 @@ function Screen(army, event)
         table.insert(choices, {
             Name = option.label,
             Text = option.text,
-            Off = option.rq and option.rq < 0 and Wallet.Of(army) < -option.rq,
+            Off = option.coins and option.coins < 0 and Wallet.Of(army) < -option.coins,
+            Icon = option.give or option.coins and 'coins' or 'event',
         })
     end
     return {

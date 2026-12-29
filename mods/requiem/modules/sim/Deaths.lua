@@ -9,14 +9,15 @@ local Wallet = import('/mods/requiem/modules/sim/Wallet.lua')
 --- Takes what a death costs, and tells the player.
 ---@param army number
 ---@param difficulty 'easy' | 'normal' | 'hard'
+---@param title string
 ---@return table screen
-function Screen(army, difficulty)
+function Screen(army, difficulty, title)
     local cost = Costs[difficulty]
     local lines = { "You miss this sector's rewards." }
-    local rq = math.floor(Wallet.Of(army) * cost.rq)
-    if rq > 0 then
-        Wallet.Pay(army, rq)
-        table.insert(lines, 'You lose ' .. rq .. ' RQ.')
+    local coins = math.floor(Wallet.Of(army) * cost.coins)
+    if coins > 0 then
+        Wallet.Pay(army, coins)
+        table.insert(lines, 'You lose ' .. coins .. ' Coalition Coins.')
     end
     for _ = 1, cost.relics do
         local id = Relics.TakeNewest(army)
@@ -27,7 +28,7 @@ function Screen(army, difficulty)
     table.insert(lines, 'A new commander arrives with you at the next gate.')
     Log.Info('army ' .. army .. ' lost its commander: ' .. table.concat(lines, ' '))
     return {
-        Title = 'Your commander fell',
+        Title = title,
         Text = table.concat(lines, '\n'),
         Choices = { { Button = true, Name = 'Continue' } },
         OnPick = function() end,

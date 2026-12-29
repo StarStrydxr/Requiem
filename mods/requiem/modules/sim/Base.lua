@@ -1,6 +1,7 @@
 -- The ready-made base a player gates in with. What's in it is data: /mods/requiem/data/bases.lua.
 
 local Bases = import('/mods/requiem/data/bases.lua')
+local Burdens = import('/mods/requiem/modules/sim/Burdens.lua')
 local Log = import('/mods/requiem/modules/sim/Log.lua')
 local Modules = import('/mods/requiem/modules/sim/Modules.lua')
 
@@ -13,8 +14,16 @@ local OnDeposit = { mex = true, t2Mex = true, hydro = true }
 ---@return string[]
 function PartsAt(act, stop)
     local parts = {}
-    for _, step in ipairs(Bases.Steps) do
+    local reached = 0
+    for number, step in ipairs(Bases.Steps) do
         if step.act < act or (step.act == act and step.stop <= stop) then
+            reached = number
+        end
+    end
+    -- Whatever a burden takes, the first step is always there.
+    reached = math.max(1, reached - Burdens.Of('stepsBehind', 0))
+    for number, step in ipairs(Bases.Steps) do
+        if number <= reached then
             for _, add in ipairs(step.adds) do
                 for _ = 1, add[2] do
                     table.insert(parts, add[1])

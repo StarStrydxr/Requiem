@@ -1,0 +1,43 @@
+ProjectileBlueprint {
+    Audio = {
+        Impact = Sound { Bank = 'Explosions', Cue = 'Explosion_Bomb', LodCutoff = 'Weapon_LodCutoff' },
+        ImpactTerrain = Sound { Bank = 'Explosions', Cue = 'Explosion_Bomb', LodCutoff = 'Weapon_LodCutoff' },
+        ImpactWater = Sound { Bank = 'Impacts', Cue = 'Impact_Water_Splash_UEF', LodCutoff = 'Weapon_LodCutoff' },
+    },
+    Categories = {
+        "INDIRECTFIRE",
+        "PROJECTILE",
+        "RECLAIMED",
+    },
+    Display = {
+        CameraFollowTimeout = 2,
+        CameraFollowsProjectile = true,
+        Mesh = {
+            LODs = {
+                {
+                    LODCutoff = 300,
+                    ShaderName = "Unit",
+                },
+            },
+        },
+        ScorchSplatSize = 2,
+        StrategicIconSize = 1,
+        UniformScale = 0.04762,
+    },
+    General = {
+        Category = "Bomb",
+        Faction = "UEF",
+        Weapon = "Tar Barrels",
+    },
+    Interface = { HelpText = 0 },
+    Physics = {
+        DestroyOnWater = true,
+        MaxSpeed = 20,
+        RealisticOrdinance = true,
+        RotationalVelocity = 1.5,
+        RotationalVelocityRange = 0.5,
+        TrackTarget = false,
+        TurnRate = 0,
+        VelocityAlign = false,
+    },
+}

@@ -6,6 +6,8 @@ local Upgrades = Data.Upgrades
 local Log = import('/mods/requiem/modules/sim/Log.lua')
 
 local Ras = 'ResourceAllocation'
+
+-- How many fragments of it there are to find. A longer run has more (modules/sim/Route.lua).
 local FragmentsForRas = 3
 
 -- The mod can be switched on in an ordinary game, which it must leave alone.
@@ -24,8 +26,10 @@ local function PlayerOf(army)
 end
 
 --- Starts a run with nobody owning anything.
-function StartRun()
+---@param fragments number how many fragments first-stage RAS takes
+function StartRun(fragments)
     Running = true
+    FragmentsForRas = fragments
     Players = {}
 end
 
@@ -111,7 +115,12 @@ function NameOf(army, upgrade)
     return Data.Names[UnitIdOf(army)][upgrade]
 end
 
---- One of the three fragments of first-stage RAS. The third makes it a starting upgrade.
+---@return number
+function FragmentsNeeded()
+    return FragmentsForRas
+end
+
+--- One of the fragments of first-stage RAS. The last makes it a starting upgrade.
 ---@return number fragments how many the player has now
 function GiveRasFragment(army)
     local player = PlayerOf(army)
