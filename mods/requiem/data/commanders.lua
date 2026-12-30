@@ -35,3 +35,24 @@ Commanders = {
         { id = 'yathoris', level = 6, name = 'Yathoris the Whole', text = 'Has been broken many times. None of it shows.', relic = 'nano_repair', tech = 't2_mex' },
     },
 }
+
+-- Avatars: commanders that players make themselves. They have a name, an emblem, and one of each of these
+-- to start with. It's the cheapest there is, so that a faction's own commanders are worth serving for. An
+-- avatar can go for any faction, so nothing here can be for one alone.
+Avatars = {
+    most = 4, -- how many a player can keep
+    letters = 22, -- in a name, or it's wider than its card
+    relics = { 'light_frames', 'long_sights', 'field_repairs', 'engineer_corps' },
+    techs = { 'artillery', 'air', 'anti_air', 'logistics' },
+    -- Files in textures/icons, and what players call them.
+    emblems = {
+        { icon = 'commander', name = 'Helmet' },
+        { icon = 'skull', name = 'Skull' },
+        { icon = 'hawk', name = 'Hawk' },
+        { icon = 'wolf', name = 'Wolf' },
+        { icon = 'flame', name = 'Flame' },
+        { icon = 'bolt', name = 'Bolt' },
+        { icon = 'moon', name = 'Moon' },
+        { icon = 'tower', name = 'Tower' },
+    },
+}

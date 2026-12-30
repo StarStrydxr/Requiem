@@ -5,6 +5,7 @@ Requiem is a roguelike mod for Supreme Commander: Forged Alliance, in FAF's Lua.
 - [README.md](README.md): the rules of the game, as players read them. It defines the terms.
 - [MAINTAINING.md](MAINTAINING.md): how it's built, what must hold, and what it relies on in FAF. Read it before changing code.
 - [docs/status.md](docs/status.md): what's built, what has been shown to work, and what to do next.
+- [docs/wiki](docs/wiki/Home.md): the wiki of The Reclaimed. A change to one of their units changes its page too.
 - [CHANGELOG.md](CHANGELOG.md): what's new for players. Add to it, under "Unreleased", in the commit that changes something they notice.
 
 ## Rules
@@ -30,6 +31,7 @@ The original game runs a changed Lua 5.0.
 - `import('/mods/requiem/...')` returns the file's globals. Mark everything else `local`.
 - Nothing that waits (`WaitSeconds`, `WaitTicks`) can run inside `pcall`, so nothing called from `Run.Update` can wait.
 - Reading a global that doesn't exist is an error in the game.
+- RTS Core Engine has functions that the original game hasn't: `xpcall`, `select`, `os`, `string.match`, `math.huge` and more. A mod that uses one runs there and dies on the FAF client. `tests/run.py` knows them.
 - `SetPlayableArea`, buffs, goals and many other helpers already exist in FAF's Lua. Look there first.
 
 ## Checking work

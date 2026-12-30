@@ -5,6 +5,7 @@ local Burdens = import('/mods/requiem/modules/sim/Burdens.lua')
 local Data = import('/mods/requiem/data/route.lua')
 local Fights = import('/mods/requiem/data/sectors.lua')
 local Log = import('/mods/requiem/modules/sim/Log.lua')
+local Places = import('/mods/requiem/modules/sim/Places.lua')
 local Random = import('/mods/requiem/modules/sim/Random.lua')
 
 -- The stops of this run's acts: one of the routes in the data.
@@ -14,8 +15,8 @@ local Stops = Data.Routes[Length]
 -- Which fight each place has, by its stop and its number from the top.
 local Rolled = {}
 
--- The map's four sectors in the order this act goes through them.
-local Order = { 1, 2, 3, 4 }
+-- Which part of the map each of those is in, the same way: { Sector, Group, Flip }, as modules/sim/Places.lua has it.
+local Grounds = {}
 
 -- The run's last act, which has the last boss.
 local LastAct = Data.DefaultActs
@@ -84,25 +85,51 @@ end
 
 local HasFight = { fight = true, elite = true, boss = true }
 
---- Which part of the map the fight of a stop is in. Every one of them is somewhere else: first the four
---- sectors, and then the other half of each.
-local function PartOf(stop)
-    local visit = Count(Stops, HasFight, stop)
-    return { Sector = Order[math.mod(visit - 1, 4) + 1], Group = visit > 4 and 2 or 1 }
-end
-
---- Every part of the map that a route can go to, before it's known in which order.
----@param stops? table[] the route's, or nil for any
----@return { Sector: number, Group: number }[]
-function Parts(stops)
-    local both = not stops or Count(stops, HasFight) > 4
-    local parts = {}
-    for group = 1, both and 2 or 1 do
-        for sector = 1, 4 do
-            table.insert(parts, { Sector = sector, Group = group })
+--- Decides which part of the map every fight of an act is in. The places of a stop are all somewhere else, and nobody
+--- fights in the same sector twice in a row if there are others. No part comes again before all have been used, and
+--- then it's from the other side. A boss has the most room there is.
+---@param parts { Sector: number, Group: number }[] those of the map that have room for the players
+local function RollGrounds(parts)
+    Grounds = {}
+    local flips = {}
+    local bag = {}
+    local function Fill()
+        for _, part in ipairs(Random.Some(parts, table.getn(parts))) do
+            local key = part.Sector * 10 + part.Group
+            if flips[key] == nil then
+                flips[key] = Random.Next() < 0.5
+            else
+                flips[key] = not flips[key]
+            end
+            table.insert(bag, { Sector = part.Sector, Group = part.Group, Flip = flips[key] })
         end
     end
-    return parts
+    local before = {}
+    for stop, places in ipairs(Stops) do
+        local here = {}
+        Grounds[stop] = {}
+        for number, place in ipairs(places) do
+            if HasFight[place.kind] then
+                if table.getn(bag) == 0 then
+                    Fill()
+                end
+                local best, worth
+                for i, part in ipairs(bag) do
+                    local score = (here[part.Sector] and 0 or 4) + (before[part.Sector] and 0 or 2)
+                        + (place.kind == 'boss' and Places.SizeOf(part) / 1000000 or 0)
+                    if not worth or score > worth then
+                        best, worth = i, score
+                    end
+                end
+                local part = table.remove(bag, best)
+                here[part.Sector] = true
+                Grounds[stop][number] = part
+            end
+        end
+        if next(here) then
+            before = here
+        end
+    end
 end
 
 --- The boss of an act. The last one is always the same.
@@ -111,13 +138,15 @@ local function BossOf(act)
     return Fights.Bosses[act == LastAct and last or math.min(act, last - 1)]
 end
 
---- Decides which fight every place of an act has. No fight comes twice while there are others.
-function StartAct(act)
+--- Decides which fight every place of an act has, and where. No fight comes twice while there are others.
+---@param act number
+---@param parts { Sector: number, Group: number }[] those of the map that have room for the players
+function StartAct(act, parts)
     Stop, Place = 1, 1
     Votes = {}
     Rolled = {}
     Stops = Data.StopsOf(Length, Campaign and act)
-    Order = Random.Some({ 1, 2, 3, 4 }, 4)
+    RollGrounds(parts)
     local bags = {}
     for stop, places in ipairs(Stops) do
         Rolled[stop] = {}
@@ -157,9 +186,9 @@ function PlaceHere()
     return Stops[Stop][Place]
 end
 
----@return { Sector: number, Group: number } the part of the map that the fight here is in
+---@return { Sector: number, Group: number, Flip: boolean } the part of the map that the fight here is in
 function PartHere()
-    return PartOf(Stop)
+    return Grounds[Stop][Place]
 end
 
 ---@return table[] the stops of this run's acts, from the data
@@ -177,6 +206,17 @@ end
 function FightHere()
     local id = Rolled[Stop][Place]
     return id and FindAny(id)
+end
+
+--- For debugging: makes the fight here another one.
+---@param id string
+---@return boolean there is one with that id
+function Replace(id)
+    if not FindAny(id) then
+        return false
+    end
+    Rolled[Stop][Place] = id
+    return true
 end
 
 ---@return boolean
@@ -203,7 +243,8 @@ function Screen(army, title, buttons)
         -- A story event says what it is. Anything else, what it pays.
         table.insert(choices, {
             Name = Data.Kinds[kind].name .. (name and ': ' .. name or ''),
-            Text = place.event and place.text .. '.' or (text and text .. ' ' or '') .. Data.Kinds[kind].text .. '.',
+            Text = place.event and place.text .. '.' or (text and text .. ' ' or '') .. Data.Kinds[kind].text .. '.'
+                .. (fight and '\n\n' .. Places.GroundOf(Grounds[Stop + 1][number]) .. '.' or ''),
             Icon = kind,
             Off = not reachable[number],
         })
@@ -227,25 +268,35 @@ function Screen(army, title, buttons)
     }
 end
 
---- Counts the votes and goes there. A tie is broken at random.
+--- What most of the votes are for. A tie is broken at random.
+---@param votes table<number, number> army -> choice
 ---@param armies number[]
-function Decide(armies)
+---@param choices number how many there are
+---@return number? choice nil without a single vote
+function Elect(votes, armies, choices)
     local counts, most, best = {}, 0, {}
     for _, army in ipairs(armies) do
-        local vote = Votes[army]
+        local vote = votes[army]
         if vote then
             counts[vote] = (counts[vote] or 0) + 1
             most = math.max(most, counts[vote])
         end
     end
-    for number = 1, table.getn(Stops[Stop + 1]) do
+    for number = 1, choices do
         if counts[number] and counts[number] == most then
             table.insert(best, number)
         end
     end
+    return best[Random.Whole(math.max(1, table.getn(best)))]
+end
+
+--- Counts the votes and goes there.
+---@param armies number[]
+function Decide(armies)
+    -- Without a vote, everyone who could have voted has left.
+    local place = Elect(Votes, armies, table.getn(Stops[Stop + 1])) or Stops[Stop][Place].to[1]
     Votes = {}
-    -- Without a single vote, everyone who could have voted has left.
-    Stop, Place = Stop + 1, best[Random.Whole(math.max(1, table.getn(best)))] or Stops[Stop][Place].to[1]
+    Stop, Place = Stop + 1, place
     Log.Info('going to stop ' .. Stop .. ': ' .. KindHere() .. (Rolled[Stop][Place] and ' (' .. Rolled[Stop][Place] .. ')' or ''))
 end
 
@@ -262,33 +313,35 @@ end
 
 ---@return table for a saved run
 function Pack()
-    return { Stop = Stop, Place = Place, Rolled = Rolled, Order = Order }
+    return { Stop = Stop, Place = Place, Rolled = Rolled, Grounds = Grounds }
 end
 
---- Takes what `Pack` returned, once it's been through a player's profile.
+--- Takes what `Pack` returned, once it's been through a player's profile. Runs saved in v0.3.0 don't say where their
+--- fights are, and a map can change: a fight whose ground isn't there gets another.
+---@param act number
+---@param saved any
+---@param parts { Sector: number, Group: number }[] as for `StartAct`
 ---@return boolean fine
-function Unpack(act, saved)
-    if type(saved) ~= 'table' or type(saved.Rolled) ~= 'table' or type(saved.Order) ~= 'table' then
+function Unpack(act, saved, parts)
+    if type(saved) ~= 'table' or type(saved.Rolled) ~= 'table' then
         return false
     end
-    StartAct(act)
-    local found = {}
-    for i = 1, 4 do
-        local sector = saved.Order[i]
-        if type(sector) ~= 'number' or not Order[sector] or found[sector] then
-            return false
-        end
-        found[sector] = true
-    end
-    Order = { saved.Order[1], saved.Order[2], saved.Order[3], saved.Order[4] }
+    StartAct(act, parts)
+    local grounds = type(saved.Grounds) == 'table' and saved.Grounds or {}
     for stop, places in ipairs(Stops) do
-        for number, place in ipairs(places) do
-            local id = type(saved.Rolled[stop]) == 'table' and saved.Rolled[stop][number]
+        for number in ipairs(places) do
             if Rolled[stop][number] then
+                local id = type(saved.Rolled[stop]) == 'table' and saved.Rolled[stop][number]
                 if not FindAny(id) then
                     return false
                 end
                 Rolled[stop][number] = id
+                local ground = type(grounds[stop]) == 'table' and grounds[stop][number]
+                for _, part in ipairs(parts) do
+                    if type(ground) == 'table' and ground.Sector == part.Sector and ground.Group == part.Group then
+                        Grounds[stop][number] = { Sector = part.Sector, Group = part.Group, Flip = ground.Flip == true }
+                    end
+                end
             end
         end
     end

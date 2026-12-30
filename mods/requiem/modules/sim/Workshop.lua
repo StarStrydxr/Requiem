@@ -1,5 +1,6 @@
 -- The workshop: improves one relic or base module a player owns, for nothing.
 
+local Goods = import('/mods/requiem/modules/sim/Goods.lua')
 local Modules = import('/mods/requiem/modules/sim/Modules.lua')
 local Relics = import('/mods/requiem/modules/sim/Relics.lua')
 
@@ -15,7 +16,7 @@ function Screen(army, title)
             local id = id
             if table.getn(choices) < MostChoices then
                 local item = owner[1].Find(id)
-                table.insert(choices, { Icon = owner[1] == Relics and 'relic' or 'module', Tag = owner[2], Name = item.name, Text = 'Now: ' .. item.text .. '\n\nImproved: ' .. item.better.text })
+                table.insert(choices, { Icon = Goods.IconOf(owner[1] == Relics and 'relic' or 'module', id), Tag = owner[2], Name = item.name, Text = 'Now: ' .. item.text .. '\n\nImproved: ' .. item.better.text })
                 table.insert(does, function() owner[1].Improve(army, id) end)
             end
         end

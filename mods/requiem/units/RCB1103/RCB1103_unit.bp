@@ -20,6 +20,7 @@ UnitBlueprint {
         "RECLAIMABLE",
         "RECLAIMED",
         "SELECTABLE",
+        "SHOWQUEUE",
         "SIZE4",
         "SORTECONOMY",
         "STRUCTURE",
@@ -34,6 +35,7 @@ UnitBlueprint {
     },
     Description = "Mass Extractor",
     Display = {
+        Abilities = { "<LOC ability_upgradable>Upgradeable" },
         AnimationOpen = "/mods/requiem/units/RCB1103/RCB1103_Apump.sca",
         Mesh = {
             IconFadeInZoom = 130,
@@ -73,7 +75,9 @@ UnitBlueprint {
     Economy = {
         BuildCostEnergy = 360,
         BuildCostMass = 36,
+        BuildRate = 10,
         BuildTime = 60,
+        BuildableCategory = { "rcb1202" },
         MaintenanceConsumptionPerSecondEnergy = 2,
         ProductionPerSecondMass = 2,
         RebuildBonusIds = { "rcb1103" },
@@ -85,6 +89,7 @@ UnitBlueprint {
         SelectionPriority = 5,
         ToggleCaps = { RULEUTC_ProductionToggle = true },
         UnitName = "Nodder",
+        UpgradesTo = "rcb1202",
     },
     Intel = { VisionRadius = 20 },
     LifeBarHeight = 0.075,

@@ -1,0 +1,62 @@
+ProjectileBlueprint {
+    Audio = {
+        Impact = Sound { Bank = 'Impacts', Cue = 'UEF_Expl_Lrg_Naval', LodCutoff = 'Weapon_LodCutoff' },
+        ImpactTerrain = Sound { Bank = 'Impacts', Cue = 'UEF_Expl_Lrg_Naval', LodCutoff = 'Weapon_LodCutoff' },
+        ImpactWater = Sound { Bank = 'Impacts', Cue = 'Impact_Water_Splash_UEF', LodCutoff = 'Weapon_LodCutoff' },
+    },
+    Categories = {
+        "INDIRECTFIRE",
+        "MISSILE",
+        "NOSPLASHDAMAGE",
+        "PROJECTILE",
+        "RECLAIMED",
+        "TACTICAL",
+    },
+    Defense = {
+        Health = 2,
+        MaxHealth = 2,
+    },
+    DesiredShooterCap = 2,
+    Display = {
+        CameraFollowTimeout = 2,
+        CameraFollowsProjectile = true,
+        ImpactEffects = { Type = "Medium01" },
+        Mesh = {
+            LODs = {
+                {
+                    LODCutoff = 300,
+                    ShaderName = "Unit",
+                },
+            },
+        },
+        StrategicIconSize = 4,
+        UniformScale = 0.04762,
+    },
+    Economy = {
+        BuildCostEnergy = 3600,
+        BuildCostMass = 250,
+        BuildTime = 2400,
+    },
+    General = {
+        Category = "Missile",
+        Faction = "UEF",
+        Weapon = "Homing Pigeon",
+    },
+    Interface = { HelpText = 0 },
+    Physics = {
+        Acceleration = 3,
+        DestroyOnWater = true,
+        InitialSpeed = 3,
+        LifeTime = 30,
+        MaxSpeed = 14,
+        MaxZigZag = 1,
+        RotationalVelocity = 0,
+        RotationalVelocityRange = 0,
+        TrackTarget = true,
+        TrackTargetGround = true,
+        TurnRate = 0,
+        UseGravity = false,
+        VelocityAlign = true,
+        ZigZagFrequency = 1,
+    },
+}

@@ -167,3 +167,11 @@ def dxt5(red, green, blue, alpha):
     for y in range(4):
         out[:, 12 + y] = code[:, 4 * y] | code[:, 4 * y + 1] << 2 | code[:, 4 * y + 2] << 4 | code[:, 4 * y + 3] << 6
     return out.tobytes()
+
+
+def cut_dxt5(data, left, top, width, height):
+    """Cuts a part out of a compressed .dds, all in shares of its size, along its blocks of four by four."""
+    down, across = struct.unpack_from("<2I", data, 12)
+    blocks = np.frombuffer(data, np.uint8, across * down, 128).reshape(down // 4, across // 4, 16)
+    x, y, w, h = (round(share * size / 4) for share, size in ((left, across), (top, down), (width, across), (height, down)))
+    return dds(w * 4, h * 4, blocks[y:y + h, x:x + w].tobytes(), b"DXT5")

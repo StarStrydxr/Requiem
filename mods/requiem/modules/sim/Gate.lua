@@ -2,6 +2,7 @@
 -- the playable area grows by the next part of the map, the computer says so, and the camera flies over it
 -- (modules/ui/Camera.lua). Then everyone arrives, with a ping on where they are and one on their enemy.
 
+local Civilians = import('/mods/requiem/modules/sim/Civilians.lua')
 local Log = import('/mods/requiem/modules/sim/Log.lua')
 local Places = import('/mods/requiem/modules/sim/Places.lua')
 local ScenarioFramework = import('/lua/scenarioframework.lua')
@@ -10,7 +11,7 @@ local SimPing = import('/lua/simping.lua')
 -- For how long, and how much of it, players see of an enemy base when they arrive.
 local GlimpseSeconds, GlimpseRadius = 12, 34
 
--- army -> the marker on its enemy's base, as FAF's pings have it
+-- The markers on enemy bases, settlements and goals, as FAF's pings have them
 local Markers = {}
 
 -- army -> { At, Enemy }: where it arrived, and the base of the opponent that came for it
@@ -36,7 +37,7 @@ end
 
 --- Takes away what `Mark` put on the map.
 function Clear()
-    for army, marker in pairs(Markers) do
+    for _, marker in ipairs(Markers) do
         if marker.ID then
             SimPing.UpdateMarker({ Action = 'delete', ID = marker.ID, Owner = marker.Owner })
         end
@@ -45,7 +46,39 @@ function Clear()
     Arrivals = {}
 end
 
---- Shows every player where they arrived and where their enemy's base is.
+--- Puts a marker with a name on the map, for one player.
+local function Marker(army, name, colour, at)
+    local marker = {
+        Owner = army - 1, Type = 'Marker', Lifetime = 1, Marker = true, Name = name, Color = colour, Location = PositionOf(at),
+        Ring = '/game/marker/ring_red02-blur.dds', ArrowColor = 'red',
+    }
+    table.insert(Markers, marker)
+    SimPing.SpawnPing(marker)
+end
+
+--- Puts a marker with a name on the map for these players, for as long as the fight goes on.
+---@param armies number[]
+---@param colour string
+---@param at { [1]: number, [2]: number }
+function Point(armies, name, colour, at)
+    for _, army in ipairs(armies) do
+        Marker(army, name, colour, at)
+    end
+end
+
+--- Pings a place where something is about to happen.
+---@param armies number[]
+---@param at { [1]: number, [2]: number }
+function Alert(armies, at)
+    for number, army in ipairs(armies) do
+        SimPing.SpawnSpecialPing({
+            Owner = army - 1, Type = 'Alert', Lifetime = 8, Mesh = 'alert_marker', Location = PositionOf(at),
+            Ring = '/game/marker/ring_yellow02-blur.dds', ArrowColor = 'yellow', Sound = number == 1 and 'Cybran_Select_Radar' or nil,
+        })
+    end
+end
+
+--- Shows every player where they arrived, where their enemy's base is, and where a settlement is.
 ---@param here { Sector: number, Group: number }
 ---@param armies number[] in the order of their places
 function Mark(here, armies)
@@ -60,11 +93,11 @@ function Mark(here, armies)
             Owner = army - 1, Type = 'Attack', Lifetime = 8, Mesh = 'attack_marker', Location = PositionOf(enemy),
             Ring = '/game/marker/ring_red02-blur.dds', ArrowColor = 'red',
         })
-        Markers[army] = {
-            Owner = army - 1, Type = 'Marker', Lifetime = 1, Marker = true, Name = 'Enemy base', Color = 'ffff4030', Location = PositionOf(enemy),
-            Ring = '/game/marker/ring_red02-blur.dds', ArrowColor = 'red',
-        }
-        SimPing.SpawnPing(Markers[army])
+        Marker(army, 'Enemy base', 'ffff4030', enemy)
+        if Civilians.KindHere() then
+            local hostile = Civilians.KindHere() == 'hostile'
+            Marker(army, hostile and 'Hostile settlement' or 'Settlement', hostile and 'ffff9040' or 'ff80d0ff', Civilians.PlaceHere())
+        end
         ScenarioFramework.CreateVisibleAreaLocation(GlimpseRadius, PositionOf(enemy), GlimpseSeconds, ArmyBrains[army])
         Log.Debug('army ' .. army .. ' arrived at ' .. at[1] .. ', ' .. at[2] .. ', its enemy is at ' .. enemy[1] .. ', ' .. enemy[2])
     end

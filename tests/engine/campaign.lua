@@ -110,6 +110,7 @@ ForkThread(function()
     Check('the chapter is introduced', Phase() == 'muster' and Screens.Describe(Army).Text == Chapter.text)
     Check('with what it takes', table.getn(Tech.OwnedBy(Army)) == table.getn(Chapter.kit.tech))
     Check('it begins', Pick(1))
+    Check('with a relic', Screens.Describe(Army).Title == 'Choose a relic' and Pick(1))
     WaitSeconds(2)
 
     local fights = 0

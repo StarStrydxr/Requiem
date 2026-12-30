@@ -15,7 +15,7 @@ local Running = false
 
 -- By army: UnitId and Enhancements (its commander's, from the blueprint), Items (upgrades, oldest
 -- first), Blueprints (upgrade -> true), Fragments (how many), Unit (the commander, once there is one),
--- Experience (its veterancy when it last left a sector).
+-- Experience (its veterancy when it last left a sector), Name and Icon (who it is, if anybody was chosen).
 local Players = {}
 
 local function PlayerOf(army)
@@ -39,6 +39,21 @@ function Enlist(army, unitId, enhancements)
     local player = PlayerOf(army)
     player.UnitId = unitId
     player.Enhancements = enhancements
+end
+
+--- Says who a player's commander is.
+---@param name string
+---@param icon string a file in textures/icons
+function Introduce(army, name, icon)
+    local player = PlayerOf(army)
+    player.Name, player.Icon = name, icon
+end
+
+--- Who a player's commander is, or nil if nobody was chosen.
+---@return string? name
+---@return string? icon
+function WhoIs(army)
+    return PlayerOf(army).Name, PlayerOf(army).Icon
 end
 
 ---@return string
@@ -202,7 +217,8 @@ end
 ---@param upgrade string
 ---@return boolean
 function MayBuild(unit, upgrade)
-    if not Running or unit.Brain.BrainType ~= 'Human' then
+    -- The enemy's commanders have what they come with.
+    if not Running or not PlayerOf(unit.Army).UnitId then
         return true
     end
     -- Taking an upgrade off is how the build menu frees a slot.
@@ -286,12 +302,13 @@ end
 --- Gates in a new commander at the player's start position. A new one, not the old one moved, so
 --- that no upgrade and no damage can survive.
 ---@param brain AIBrain
-function GateIn(army, brain)
+---@param alone boolean nobody else plays, so it needn't say whose it is
+function GateIn(army, brain, alone)
     local player = PlayerOf(army)
     local unit = CreateInitialArmyUnit(brain.Name, player.UnitId)
     player.Unit = unit
     brain.CDR = unit
-    unit:SetCustomName(brain.Nickname)
+    unit:SetCustomName(player.Name and player.Name .. (alone and '' or ' (' .. brain.Nickname .. ')') or brain.Nickname)
     if player.Experience and player.Experience > 0 then
         unit:AddVetExperience(player.Experience, true)
     end
@@ -307,7 +324,8 @@ function Pack(army)
         table.insert(blueprints, upgrade)
     end
     table.sort(blueprints)
-    return { UnitId = player.UnitId, Items = player.Items, Blueprints = blueprints, Fragments = player.Fragments, Experience = player.Experience }
+    return { UnitId = player.UnitId, Items = player.Items, Blueprints = blueprints, Fragments = player.Fragments, Experience = player.Experience,
+        Name = player.Name, Icon = player.Icon }
 end
 
 --- Takes what `Pack` returned, once it's been through a player's profile. A player could have changed
@@ -337,5 +355,9 @@ function Unpack(army, saved)
     end
     player.Fragments = saved.Fragments
     player.Experience = type(saved.Experience) == 'number' and math.max(0, saved.Experience) or nil
+    -- Runs saved in v0.3.0 don't have these.
+    local Avatars = import('/mods/requiem/modules/sim/Avatars.lua')
+    player.Name = Avatars.CleanName(saved.Name)
+    player.Icon = player.Name and (Avatars.CleanIcon(saved.Icon) or 'commander') or nil
     return true
 end

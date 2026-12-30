@@ -85,22 +85,37 @@ OwnStyles = {
 -- after it. A T1 tank is 56 mass, a T2 tank about 200 and a T3 assault bot 480 to 840.
 -- A player's first base makes about 270 mass every 30 seconds.
 Waves = {
-    { first = 40, every = 32, mass = 115, more = 18 },
-    { first = 40, every = 32, mass = 240, more = 42 },
-    { first = 45, every = 34, mass = 500, more = 95 },
-    { first = 45, every = 34, mass = 950, more = 170 },
-    { first = 45, every = 34, mass = 1500, more = 260 },
+    { first = 40, every = 32, mass = 155, more = 25 },
+    { first = 40, every = 32, mass = 270, more = 47 },
+    { first = 45, every = 34, mass = 460, more = 85 },
+    { first = 45, every = 34, mass = 740, more = 135 },
+    { first = 45, every = 34, mass = 1050, more = 190 },
+}
+
+-- What the enemy calls in when a fight without a time of its own drags on: destroying factories, hunting,
+-- or taking the middle. Transports bring it from behind each opponent's base, with a factory or without.
+Reinforcements = {
+    after = { easy = 480, normal = 390, hard = 300 }, -- seconds into the fight, for each difficulty
+    every = 75, -- and then again
+    -- How big they are, next to the wave that opponent would send by then: the first, and how much more
+    -- each one after it.
+    size = 0.7, more = 0.35,
+    warning = 60, -- how long before the first one the players are told
 }
 
 -- What multiplies that.
 Strength = {
-    -- By an act's last stop it's this much more than at its first, and `longer` more on top for every
-    -- stop that the act has over five.
-    act = 0.4,
-    longer = 0.06,
+    difficulty = { easy = 0.75, normal = 1, hard = 1.25 },
+    -- How much stronger the enemy is for every stop of the acts before, and again for every stop of this one. Players find
+    -- something at nearly every stop, and a longer act has more of them. In test fights (dev/balance.lua) that made
+    -- them about as much stronger as Normal's number or a little less, so on Normal the enemy grows slightly more
+    -- than they do, on Hard a lot more, and on Easy less. It goes by the stops and not by what they have, or a find would
+    -- make things worse for whoever takes it.
+    grows = { easy = 0.06, normal = 0.1, hard = 0.15 },
+    -- How much of that growth the health of whatever has to be hunted down gets.
+    toughness = 0.3,
     kinds = { fight = 1, elite = 1.35, boss = 1.2 },
-    difficulty = { easy = 0.75, normal = 1, hard = 1.3 },
     -- Together, several opponents are this much stronger for each player after the first. Players
     -- help each other, so it's less than one.
-    perPlayer = 0.8,
+    perPlayer = 0.9,
 }

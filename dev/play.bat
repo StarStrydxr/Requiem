@@ -4,6 +4,7 @@ rem going through the lobby. It asks where the engine is the first time.
 rem
 rem   dev\play.bat                       act 1, as UEF
 rem   dev\play.bat 2 cybran              another act, and another faction (uef, aeon, cybran, seraphim)
+rem   dev\play.bat red2                  a map of another series (red, quiet)
 rem   dev\play.bat 1 uef campaign        another mode (expedition, campaign). The installed copy keeps it
 rem                                      until the next install
 rem   dev\play.bat 1 uef --lua-debug     any of the engine's own options can follow

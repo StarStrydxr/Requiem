@@ -17,6 +17,7 @@ UnitBlueprint {
         "RECLAIMABLE",
         "RECLAIMED",
         "SELECTABLE",
+        "SHOWQUEUE",
         "SIZE4",
         "SONAR",
         "SORTINTEL",
@@ -32,7 +33,7 @@ UnitBlueprint {
     },
     Description = "Sonar System",
     Display = {
-        Abilities = { "<LOC ability_sonar>Sonar" },
+        Abilities = { "<LOC ability_sonar>Sonar", "<LOC ability_upgradable>Upgradeable" },
         IdleEffects = {
             Water = {
                 Effects = {
@@ -64,12 +65,15 @@ UnitBlueprint {
     Economy = {
         BuildCostEnergy = 1250,
         BuildCostMass = 150,
+        BuildRate = 13,
         BuildTime = 125,
+        BuildableCategory = { "rcb3202" },
         MaintenanceConsumptionPerSecondEnergy = 20,
-        RebuildBonusIds = { "rcb3102" },
+        RebuildBonusIds = { "rcb3102", "rcb3202" },
     },
     Footprint = { MinWaterDepth = 1.5 },
     General = {
+        CommandCaps = { RULEUCC_Pause = true },
         FactionName = "UEF",
         Icon = "sea",
         OrderOverrides = {
@@ -81,6 +85,7 @@ UnitBlueprint {
         SelectionPriority = 5,
         ToggleCaps = { RULEUTC_IntelToggle = true },
         UnitName = "Diving Bell",
+        UpgradesTo = "rcb3202",
     },
     Intel = {
         ReactivateTime = 2,

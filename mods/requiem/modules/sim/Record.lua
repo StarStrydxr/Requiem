@@ -1,10 +1,11 @@
 -- What stays with a player when a run is over: service to each faction, how many burdens they may carry,
--- and the vault of their expeditions.
+-- the vault of their expeditions, and the avatars they've made.
 --
 -- It lives in the player's profile. Their interface sends it as the game starts, everything in it is
 -- checked here, and it goes back whenever it changes (modules/ui/Saves.lua). Players can edit their own
 -- profile, and then have what they gave themselves. It must never break a game.
 
+local Avatars = import('/mods/requiem/modules/sim/Avatars.lua')
 local Burdens = import('/mods/requiem/data/burdens.lua').Burdens
 local Commanders = import('/mods/requiem/data/commanders.lua').Commanders
 local Expedition = import('/mods/requiem/data/expedition.lua')
@@ -28,6 +29,7 @@ local Owners = { { 'tech', Tech }, { 'relic', Relics }, { 'module', Modules } }
 --   Vault     'tech', 'relic' or 'module' -> ids, oldest first
 --   Out       the same for what's on an expedition now
 --   Depth     how many acts were beaten before the furthest homecoming
+--   Avatars   those the player has made (modules/sim/Avatars.lua)
 local Records = {}
 
 -- army -> true once its record came from the player's profile. Until then nothing may go back, or it
@@ -82,6 +84,7 @@ local function Clean(saved)
         Vault = KnownThings(saved.Vault),
         Out = KnownThings(saved.Out),
         Depth = WholeNumber(saved.Depth, RouteData.MostActs),
+        Avatars = Avatars.Clean(saved.Avatars),
     }
 end
 

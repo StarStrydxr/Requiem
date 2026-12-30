@@ -1,5 +1,5 @@
-"""Builds The Reclaimed's models from units.py and buildings.py: the .scm meshes and .dds textures the game loads, and a
-.blend file of each to open and change.
+"""Builds The Reclaimed's models from units.py, buildings.py, their tier2 files and ships.py: the .scm meshes and .dds textures the
+game loads, and a .blend file of each to open and change.
 
     pip install bpy numpy etcpak
     python art/reclaimed/build.py                  # all of them, a minute or two each
@@ -27,7 +27,9 @@ import buildings
 import export
 import grow
 import kit
+import ships
 import tier2
+import tier2_buildings
 import units
 import walk
 
@@ -35,8 +37,8 @@ REPO = HERE.parents[1]
 MOD = REPO / 'mods' / 'requiem'
 TREAD = .105            # the bottom of the texture is kept for the two tracks: the game scrolls it
 STRIP = 6.4             # kit units of track along the whole width of the texture
-PROJECTILES = {**units.PROJECTILES, **tier2.PROJECTILES}
-MODELS = {**units.UNITS, **tier2.UNITS, **buildings.BUILDINGS, **PROJECTILES}
+PROJECTILES = {**units.PROJECTILES, **tier2.PROJECTILES, **tier2_buildings.PROJECTILES}
+MODELS = {**units.UNITS, **tier2.UNITS, **buildings.BUILDINGS, **tier2_buildings.BUILDINGS, **ships.SHIPS, **PROJECTILES}
 LINKS = 64              # track links along the same
 
 
@@ -80,13 +82,14 @@ def join(name, parts, bones):
     out = bmesh.new()
     deform = out.verts.layers.deform.verify(); tread = out.faces.layers.int.new('tread'); uv = out.loops.layers.uv.new('UVMap')
     index = {b['name']: i for i, b in enumerate(bones)}
+    part = out.faces.layers.int.new('part')     # whose detail a face is baked from. Cloth between two bones moves with both
     glow = out.faces.layers.int.new('glow'); stuff = out.faces.layers.int.new('stuff'); stuffs = sorted({o.data.materials[0].name for o in parts})
     buried = 0
     for k, o in enumerate(parts):
         bm = bmesh.new(); bm.from_mesh(o.data); bm.transform(o.matrix_world); bm.normal_update()
         old_uv = bm.loops.layers.uv.active
         near = [s for j, s in enumerate(solids) if j != k and s[0] == o['bone'] and s[1]]
-        new = {}
+        new = {}; owners = o.get('owners')
         for f in bm.faces:
             c = f.calc_center_median()
             if 'tread' not in o:
@@ -96,10 +99,10 @@ def join(name, parts, bones):
             vs = []
             for v in f.verts:
                 if v not in new:
-                    new[v] = out.verts.new(v.co); new[v][deform][index[o['bone']]] = 1.0
+                    new[v] = out.verts.new(v.co); new[v][deform][index[owners[v.index] if owners else o['bone']]] = 1.0
                 vs.append(new[v])
             g = out.faces.new(vs); g.smooth = True
-            g[tread] = o['tread'] + 1 if 'tread' in o else 0
+            g[tread] = o['tread'] + 1 if 'tread' in o else 0; g[part] = index[o['bone']]
             g[glow] = 1 if o.data.materials[0].name == 'eye' else 0
             g[stuff] = stuffs.index(o.data.materials[0].name)
             if 'tread' in o:
@@ -210,27 +213,25 @@ def bake(ob, detail, bones, size, samples, reach=1):
         im = bpy.data.images.new(f'bake_{ch}', size, size, alpha=True, float_buffer=True, is_data=True)
         im.pixels.foreach_set(np.zeros(size * size * 4, np.float32)); images[ch] = im
     groups = {b['name']: [o for o in detail if o['bone'] == b['name']] for b in bones}
-    vg = {i: g.name for i, g in enumerate(ob.vertex_groups)}
-    owner = [vg[v.groups[0].group] for v in ob.data.vertices]
     ob.hide_render = True
     for o in detail:
         o.hide_render = True
     kit.grain(True)
     for k, (name, sources) in enumerate(groups.items()):
-        bm = bmesh.new(); bm.from_mesh(ob.data); bm.verts.ensure_lookup_table(); tread = bm.faces.layers.int['tread']
-        bmesh.ops.delete(bm, geom=[f for f in bm.faces if owner[f.verts[0].index] != name or f[tread]], context='FACES')
+        bm = bmesh.new(); bm.from_mesh(ob.data); bm.verts.ensure_lookup_table(); tread = bm.faces.layers.int['tread']; part = bm.faces.layers.int['part']
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f[part] != k or f[tread]], context='FACES')
         if not bm.faces or not sources:
             bm.free(); continue
         whole = joined(sources, k); whole.hide_render = False
         me = bpy.data.meshes.new('part'); bm.to_mesh(me); bm.free(); me.materials.clear(); me.materials.append(m)
-        part = bpy.data.objects.new('part', me); scene.collection.objects.link(part)
+        piece = bpy.data.objects.new('part', me); scene.collection.objects.link(piece)
         bpy.ops.object.select_all(action='DESELECT')
-        whole.select_set(True); part.select_set(True); bpy.context.view_layer.objects.active = part
+        whole.select_set(True); piece.select_set(True); bpy.context.view_layer.objects.active = piece
         for ch in ('ALB', 'MSK', 'NRM'):
             node.image = images[ch]; kit.show('BSDF' if ch == 'NRM' else ch)
             scene.cycles.samples = samples if ch == 'ALB' else 4      # only the colour has soft shadows in it
             bpy.ops.object.bake(type='NORMAL' if ch == 'NRM' else 'EMIT', cage_extrusion=.05 * reach, max_ray_distance=.16 * reach, use_selected_to_active=True, margin=0, use_clear=False)
-        bpy.data.objects.remove(part); bpy.data.objects.remove(whole)
+        bpy.data.objects.remove(piece); bpy.data.objects.remove(whole)
     kit.show('BSDF'); kit.grain(False)
     got = {}
     for ch, im in images.items():
@@ -318,11 +319,10 @@ def textures(got, size, has_tracks):
 
 
 def pose(detail, bones, turns):
-    """Turns some bones' parts, for the icon."""
-    at = {b['name']: b['at'] for b in bones}
+    """Turns some bones' parts, and what hangs from them, for the icon."""
+    at = grow.places(bones, {b: lambda t, turn=turn: ((0, 0, 0), turn) for b, turn in turns.items()})
     for o in detail:
-        if o['bone'] in turns:
-            p = Matrix.Translation(at[o['bone']]); o.matrix_world = p @ Euler([math.radians(a) for a in turns[o['bone']]]).to_matrix().to_4x4() @ p.inverted() @ o.matrix_world
+        o.matrix_world = at[o['bone']] @ o.matrix_world
     bpy.context.view_layer.update()
 
 
@@ -460,7 +460,7 @@ def build(name, fast=False, out=None, blend=None):
         (near, theirs), (distant, _) = (grown(o, f'{new}_lod{i}', bones, ways, without) for i, o in enumerate((ob, lod1)))
         n = write(new, out.parent / new, (near, distant), theirs); print(f'BUILT {new}: {n[0]} and {n[1]} triangles, {len(theirs)} bones')
         bpy.data.objects.remove(near); bpy.data.objects.remove(distant)
-    for motion, (seconds, frames) in {**walk.motions(name, bones), **grow.motions(grows, bones)}.items():
+    for motion, (seconds, frames) in {**walk.motions(name, bones), **grow.motions(grows, bones), **grow.rises(name, bones)}.items():
         export.write_sca(out / f'{name}_{motion}.sca', bones, seconds, frames)
     if blend:
         save(name, ob, lod1, bones, out, Path(blend))

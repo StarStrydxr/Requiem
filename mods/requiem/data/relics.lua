@@ -1,7 +1,9 @@
--- Relics last the whole run. Each has one of:
+-- Relics last the whole run. Each has an icon of its own, textures/icons/relic_ and its id (dev/icons.py), and one of these,
+-- or the first two together:
 --
 --   buff      put on the player's own units (FAF's buff system), on those `on` names
 --   damage    how much more damage the player's own units do, on those `on` names. 1.15 is 15% more
+--   veteran   with how many levels of veterancy the player's own units start, those `on` names
 --   item      a commander upgrade given at the start of every sector: which one, for each faction's
 --             commander. Not offered to a commander it names none for
 --   effect    something modules/sim/Relics.lua does itself
@@ -9,7 +11,7 @@
 --   faction   only its players are offered it, once their service has reached `level` (data/service.lua)
 --   id        permanent: saved runs name it. Never rename or reuse one
 --   price     what the merchant asks, in Coalition Coins
---   better    what a workshop makes of it: another text, and another buff, damage or item. An effect has it
+--   better    what a workshop makes of it: another text, and another buff, damage, veteran or item. An effect has it
 --             in modules/sim/Relics.lua
 
 Relics = {
@@ -74,6 +76,14 @@ Relics = {
         name = 'Vanguard',
         text = 'Six tanks gate in with you at every sector.',
         effect = 'vanguard',
+    },
+    {
+        id = 'airlift',
+        price = 140,
+        better = { text = 'The transport brings three T3 units: two assault bots and artillery.' },
+        name = 'Airlift',
+        text = 'Every 3 minutes you can call in a T2 transport with six T2 units, to wherever you point.',
+        effect = 'airlift',
     },
     {
         id = 'second_wind',
@@ -154,6 +164,74 @@ Relics = {
         name = 'Quartermaster',
         text = 'You earn 25% more Coalition Coins.',
         effect = 'quartermaster',
+    },
+    {
+        id = 'drill',
+        price = 110,
+        better = { text = 'Units you build start with two levels of veterancy.', veteran = 2 },
+        name = 'Drill sergeants',
+        text = 'Units you build start with a level of veterancy: more health, and they repair themselves.',
+        veteran = 1,
+        on = function() return categories.MOBILE - categories.COMMAND - categories.ENGINEER end,
+    },
+    {
+        id = 'marked_targets',
+        price = 80,
+        better = { text = 'You see every enemy outpost, and are paid 15 CC for each of the first four destroyed in a fight.' },
+        name = 'Marked targets',
+        text = 'You see every enemy outpost, and are paid 10 CC for each of the first three destroyed in a fight.',
+        effect = 'marked_targets',
+    },
+    {
+        id = 'scavenger',
+        price = 80,
+        better = { text = 'You reclaim twice the mass from wrecks.' },
+        name = "Scavenger's rights",
+        text = 'You reclaim 50% more mass from wrecks.',
+        effect = 'scavenger',
+    },
+    {
+        id = 'saboteurs',
+        price = 120,
+        better = { text = "Your opponent's factories start every fight switched off for two minutes." },
+        name = 'Saboteurs',
+        text = "Your opponent's factories start every fight switched off for a minute. No waves come from there.",
+        effect = 'saboteurs',
+    },
+    {
+        id = 'rear_guard',
+        price = 100,
+        better = { text = 'The first ten tanks, bots and aircraft you lose in every fight come back at your base.' },
+        name = 'Rear guard',
+        text = 'The first five tanks, bots and aircraft you lose in every fight come back at your base.',
+        effect = 'rear_guard',
+    },
+    {
+        id = 'capacitors',
+        price = 100,
+        better = { text = 'Overcharge costs a quarter of the energy.' },
+        name = 'Capacitors',
+        text = 'Overcharge costs half the energy.',
+        effect = 'capacitors',
+    },
+    {
+        id = 'siege_doctrine',
+        price = 90,
+        better = { text = 'Your artillery and missiles reach 20% further and do 25% more damage.', buff = { MaxRadius = { Add = 0, Mult = 1.2 } }, damage = 1.25 },
+        name = 'Siege doctrine',
+        text = 'Your artillery and missiles reach 20% further.',
+        buff = { MaxRadius = { Add = 0, Mult = 1.2 } },
+        on = function() return categories.INDIRECTFIRE - categories.COMMAND end,
+    },
+    {
+        id = 'glass_cannon',
+        price = 110,
+        better = { text = 'Your units and turrets do 60% more damage, and have 25% less health.', buff = { MaxHealth = { Add = 0, Mult = 0.75 } }, damage = 1.6 },
+        name = 'Glass cannon',
+        text = 'Your units and turrets do 40% more damage, and have 25% less health.',
+        buff = { MaxHealth = { Add = 0, Mult = 0.75 } },
+        damage = 1.4,
+        on = function() return categories.MOBILE + categories.STRUCTURE * (categories.DIRECTFIRE + categories.INDIRECTFIRE + categories.ANTIAIR) - categories.COMMAND end,
     },
 
     -- One faction's own. Each opens with service to it.

@@ -60,23 +60,43 @@ function UnitIdOf(faction, part)
     return prefix and prefix .. Bases.Parts[part]
 end
 
---- Places a player's base around their start position. The caller lifts build restrictions first
---- (`IgnoreRestrictions`), because a base has parts that nobody has unlocked.
+--- Which way the enemy is, as a step of length 1.
+local function Towards(at, enemy)
+    local dx, dz = enemy[1] - at[1], enemy[2] - at[2]
+    local length = math.max(1, math.sqrt(dx * dx + dz * dz))
+    return dx / length, dz / length
+end
+
+--- Places a player's base around their start position, with its defences towards the enemy. The caller
+--- lifts build restrictions first (`IgnoreRestrictions`), because a base has parts that nobody has unlocked.
 ---@param brain AIBrain
 ---@param act number
 ---@param stop number
+---@param enemy { [1]: number, [2]: number } where the enemy's base is
 ---@return number placed how many units
-function Place(brain, act, stop)
+function Place(brain, act, stop, enemy)
     local x, z = brain:GetArmyStartPos()
+    local ahead, across = Towards({ x, z }, enemy)
     local faction = brain:GetFactionIndex()
-    local placed = 0
+    local placed, counts = 0, {}
+    --- Puts something so far towards the enemy and so far to the side.
+    local function Put(part, forward, side)
+        return brain:CreateUnitNearSpot(UnitIdOf(faction, part), x + ahead * forward - across * side, z + across * forward + ahead * side)
+    end
     for _, part in ipairs(PartsOf(brain.Army, act, stop)) do
         local id = UnitIdOf(faction, part)
         local unit
         if id and OnDeposit[part] then
             unit = brain:CreateResourceBuildingNearest(id, x, z)
         elseif id then
-            unit = brain:CreateUnitNearSpot(id, x, z)
+            local place = Bases.SpotOf[part] or part
+            counts[place] = (counts[place] or 0) + 1
+            local spots = Bases.Spots[place]
+            local spot = spots[math.min(counts[place], table.getn(spots))]
+            unit = Put(part, spot[1], spot[2])
+            for _, wall in ipairs(Bases.Walled[part] and Bases.Walls or {}) do
+                Put('wall', spot[1] + wall[1], spot[2] + wall[2])
+            end
         end
         if unit then
             placed = placed + 1

@@ -1,9 +1,10 @@
 # What the .bat files here do:
 #
-#   requiem.ps1 install                         copies the mod and its maps to where the game looks for them,
-#                                               with debugging on
-#   requiem.ps1 play [act] [faction] [mode] [options]
-#                                               does that, then starts an act on your own engine
+#   requiem.ps1 install [m28]                   copies the mod and its maps to where the game looks for them,
+#                                               with debugging on, and with M28AI as the enemy's commander
+#   requiem.ps1 play [map] [faction] [mode] [options]
+#                                               does that, then starts a map on your own engine: an act of
+#                                               the first series, or one of data/maps.lua's names
 #   requiem.ps1 release <version>               gets the repository ready for a release: the version in the
 #                                               changelog, and the mod's own version and uid
 #
@@ -54,7 +55,7 @@ function Copy-ToVault($vault, $folder, $marker, $text) {
     Write-Host "  $to"
 }
 
-function Install-Requiem {
+function Install-Requiem($commander) {
     $vault = Get-Vault
     Write-Host 'Copying Requiem to your mods and maps:'
     Copy-ToVault $vault (Join-Path 'mods' 'requiem') 'mod_info.lua' 'github.com/StarStrydxr/Requiem'
@@ -72,6 +73,10 @@ function Install-Requiem {
     # Players get debugging off. Whoever installs from the repository is working on it.
     Set-Default 'default = 1, -- debugging' 'default = 2, -- debugging'
     Write-Host 'Debugging is on in this copy. Released copies have it off.'
+    if ($commander -eq 'm28') {
+        Set-Default 'default = 1, -- commander' 'default = 2, -- commander'
+        Write-Host 'M28AI commands the enemy in this copy, if it is one of your mods.'
+    }
 }
 
 # Changes what an option of the installed copy is unless the lobby says otherwise.
@@ -100,9 +105,9 @@ function Get-Engine {
 }
 
 function Start-Act($options) {
-    $act = '1'
-    if ($options.Count -gt 0 -and $options[0] -match '^[1-5]$') {
-        $act = $options[0]
+    $key = 'act1'
+    if ($options.Count -gt 0 -and $options[0] -match '^(act|red|quiet)?([1-5])$') {
+        $key = "$(if ($Matches[1]) { $Matches[1].ToLower() } else { 'act' })$($Matches[2])"
         $options = @($options | Select-Object -Skip 1)
     }
     $faction = 'uef'
@@ -116,9 +121,9 @@ function Start-Act($options) {
         $options = @($options | Select-Object -Skip 1)
     }
     $uid = [regex]::Match([IO.File]::ReadAllText((Join-Path $repo 'mods/requiem/mod_info.lua')), 'uid = "([^"]+)"').Groups[1].Value
-    $map = (Get-ChildItem -Path (Join-Path $repo "maps/requiem_act$act.v*") -Directory | Select-Object -Last 1).Name
+    $map = (Get-ChildItem -Path (Join-Path $repo "maps/requiem_$key.v*") -Directory | Select-Object -Last 1).Name
     $engine = Get-Engine
-    $arguments = @('--mod', $uid, '--map', "/maps/$map/requiem_act${act}_scenario.lua", '--player', '1', '--armies', '1',
+    $arguments = @('--mod', $uid, '--map', "/maps/$map/requiem_${key}_scenario.lua", '--player', '1', '--armies', '1',
         '--faction', $faction, '--victory', 'sandbox', '--log', "`"$log`"") + $options
     Write-Host ''
     Write-Host "Starting $engine"
@@ -169,13 +174,13 @@ try {
         Set-Release $args[1]
         exit 0
     }
-    Install-Requiem
+    Install-Requiem $(if ($args[0] -eq 'install') { $args[1] })
     if ($args[0] -eq 'play') {
         Start-Act @($args | Select-Object -Skip 1)
     } else {
         Write-Host ''
         Write-Host 'To play: start your engine, turn on Requiem in the Mods Manager, then choose Skirmish,'
-        Write-Host 'pick the map "Requiem act 1: The Verge" and launch.'
+        Write-Host 'pick one of the maps called "Requiem act 1" and launch.'
     }
 } catch {
     Write-Host ''

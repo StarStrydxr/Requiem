@@ -8,6 +8,7 @@ local UIUtil = import('/lua/ui/uiutil.lua')
 local Window = import('/lua/maui/window.lua').Window
 local Layouter = LayoutHelpers.ReusedLayoutFor
 
+local Fights = import('/mods/requiem/data/sectors.lua')
 local Modules = import('/mods/requiem/data/modules.lua').Modules
 local Relics = import('/mods/requiem/data/relics.lua').Relics
 local Technologies = import('/mods/requiem/data/tech.lua').Technologies
@@ -23,8 +24,11 @@ Commands = {
     { 'Go to the next fight', 'gate' },
     { 'Restart this fight', 'again' },
     { 'The Reclaimed on/off', 'reclaimed' },
+    { 'Neutral settlement', 'neutral' },
+    { 'Hostile settlement', 'hostile' },
     { 'Skip 30 seconds', 'skip' },
     { 'Everyone sends a wave', 'wave' },
+    { 'Enemy reinforcements', 'help' },
     { 'Kill every enemy', 'kill' },
     { 'Fill mass and energy', 'resources' },
     { 'Commander safe on/off', 'safe' },
@@ -60,9 +64,40 @@ local function CreateRow(parent, label, command, id)
     return row
 end
 
+--- One button for each of these things.
+local function Gifts(list, command)
+    local entries = {}
+    for _, item in ipairs(list) do
+        table.insert(entries, { item.name, command, item.id })
+    end
+    return entries
+end
+
+--- The columns: { title, buttons }. There are more relics than fit into one.
+local function ColumnsOf()
+    local fights = {}
+    for _, list in ipairs({ Fights.Fights, Fights.Elites, Fights.Bosses }) do
+        for _, fight in ipairs(list) do
+            table.insert(fights, fight)
+        end
+    end
+    local first, second = {}, {}
+    for i, entry in ipairs(Gifts(Relics, 'relic')) do
+        table.insert(i <= table.getn(Relics) / 2 and first or second, entry)
+    end
+    return {
+        { 'Run', Commands }, { 'Go to a fight', Gifts(fights, 'fight') }, { 'Give a technology', Gifts(Technologies, 'tech') },
+        { 'Give a relic', first }, { '', second }, { 'Give a base module', Gifts(Modules, 'module') },
+    }
+end
+
 local function CreatePanel(parent)
-    local rows = math.max(table.getn(Commands), table.getn(Technologies), table.getn(Relics), table.getn(Modules)) + 1
-    local width = 4 * ColumnWidth + 5 * 6 + 14
+    local columns = ColumnsOf()
+    local rows = 0
+    for _, column in ipairs(columns) do
+        rows = math.max(rows, table.getn(column[2]) + 1)
+    end
+    local width = table.getn(columns) * (ColumnWidth + 6) + 20
     local height = rows * (RowHeight + Gap) + (LogLines + 1) * 14 + 58
     -- Beside the minimap. It can be dragged, and opens where it was left.
     local left, top = 250, 180
@@ -85,17 +120,9 @@ local function CreatePanel(parent)
                 :AtLeftTopIn(group, x, 4 + i * (RowHeight + Gap)):Width(ColumnWidth):Height(RowHeight):Over(group, 5):End()
         end
     end
-    local function Gifts(list, command)
-        local entries = {}
-        for _, item in ipairs(list) do
-            table.insert(entries, { item.name, command, item.id })
-        end
-        return entries
+    for number, column in ipairs(columns) do
+        Column(number, column[1], column[2])
     end
-    Column(1, 'Run', Commands)
-    Column(2, 'Give a technology', Gifts(Technologies, 'tech'))
-    Column(3, 'Give a relic', Gifts(Relics, 'relic'))
-    Column(4, 'Give a base module', Gifts(Modules, 'module'))
 
     local function Line(number)
         local line = UIUtil.CreateText(group, '', 11, UIUtil.bodyFont)
@@ -133,6 +160,16 @@ function Toggle()
         Panel:Show()
     else
         Panel:Hide()
+    end
+end
+
+--- Takes the button away for as long as the camera shows something.
+---@param filming boolean
+function SetFilming(filming)
+    if OpenButton and filming then
+        OpenButton:Hide()
+    elseif OpenButton then
+        OpenButton:Show()
     end
 end
 

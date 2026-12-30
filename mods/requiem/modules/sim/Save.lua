@@ -2,11 +2,14 @@
 -- profile (modules/ui/Saves.lua), and to continue it's sent back and unpacked here. Players can edit
 -- their profile, so anything in it can be wrong: a run that isn't possible is refused.
 
+local Atlas = import('/mods/requiem/modules/sim/Atlas.lua')
 local Burdens = import('/mods/requiem/modules/sim/Burdens.lua')
 local Commander = import('/mods/requiem/modules/sim/Commander.lua')
 local Events = import('/mods/requiem/modules/sim/Events.lua')
 local Expedition = import('/mods/requiem/modules/sim/Expedition.lua')
+local MapData = import('/mods/requiem/data/maps.lua')
 local Modules = import('/mods/requiem/modules/sim/Modules.lua')
+local Places = import('/mods/requiem/modules/sim/Places.lua')
 local Random = import('/mods/requiem/modules/sim/Random.lua')
 local Relics = import('/mods/requiem/modules/sim/Relics.lua')
 local Route = import('/mods/requiem/modules/sim/Route.lua')
@@ -37,8 +40,9 @@ end
 ---@param run { Act: number, From: number, Mode: string, Difficulty: string } modules/sim/Run.lua's own
 ---@param armies number[] the players', in order
 ---@param done boolean the act is over, and the next one starts afresh
+---@param map? string the map it goes on on, if that's another one
 ---@return table
-function Pack(run, armies, done)
+function Pack(run, armies, done, map)
     local acts, length = Route.Shape()
     local players = {}
     for number, army in ipairs(armies) do
@@ -62,6 +66,8 @@ function Pack(run, armies, done)
         Load = Expedition.LoadNow(),
         Flags = Story.Pack(),
         Act = done and run.Act + 1 or run.Act,
+        Map = map or Atlas.MapHere(),
+        Way = Atlas.WayNow(),
         Acts = acts,
         Length = length,
         Route = not done and Route.Pack() or nil,
@@ -100,6 +106,7 @@ function ShapeOf(saved)
         or type(saved.Mode) ~= 'string' or not Modes[saved.Mode]
         or type(saved.Difficulty) ~= 'string' or not Strength.difficulty[saved.Difficulty]
         or type(saved.From) ~= 'number' or saved.From ~= math.floor(saved.From) or saved.From < 1 or saved.From > saved.Act
+        or saved.Act ~= math.floor(saved.Act) or saved.Act > RouteData.MostActs
         or type(saved.Length) ~= 'number' or not RouteData.Routes[saved.Length]
         or type(saved.Acts) ~= 'number' or saved.Acts ~= math.floor(saved.Acts) or saved.Acts < 1 or saved.Acts > RouteData.MostActs then
         return
@@ -113,11 +120,14 @@ end
 ---@param saved any
 ---@return string? problem why it can't be continued here, or nil
 function Unpack(act, armies, saved)
-    if saved.Act ~= act then
-        return 'This run goes on in act ' .. saved.Act .. '. Start it on that map.'
+    -- Runs saved in v0.3.0 don't say which map they're on. There was only one for each act.
+    local map = MapData.Maps[saved.Map] and saved.Map or MapData.OfAct(saved.Act)[1]
+    if saved.Act ~= act or map ~= Atlas.MapHere() then
+        return 'This run goes on in act ' .. saved.Act .. ', on ' .. MapData.TitleOf(map) .. '. Start it on that map.'
     end
+    Atlas.SetWay(saved.Way)
     if table.getn(saved.Players) ~= table.getn(armies) then
-        return 'This run has ' .. table.getn(saved.Players) .. ' player(s). Continue it with as many, in the same order.'
+        return 'This run has ' .. table.getn(saved.Players) .. ' player(s), bots included. Continue it with as many, in the same order.'
     end
     local broken = 'This saved run is damaged.'
     -- Burdens come first: they change what kind of place some of the route is.
@@ -144,7 +154,7 @@ function Unpack(act, armies, saved)
         end
         Wallet.Set(army, player.Coins)
     end
-    if saved.Route and not Route.Unpack(act, saved.Route) or not Random.Restore(saved.Random) then
+    if saved.Route and not Route.Unpack(act, saved.Route, Places.PartsFor(table.getn(armies))) or not Random.Restore(saved.Random) then
         return broken
     end
     Events.StartRun(type(saved.Pressure) == 'number' and math.max(0, math.min(2, saved.Pressure)) or 0)

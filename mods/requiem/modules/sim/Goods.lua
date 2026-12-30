@@ -62,9 +62,15 @@ function PriceOf(army, kind, id)
     return math.ceil(Kinds[kind].Describe(army, id).price * Burdens.Of('prices', 1))
 end
 
+--- What one of them is drawn as: a file in textures/icons. Technologies and relics have one each (dev/icons.py).
+---@return string
+function IconOf(kind, id)
+    return (kind == 'tech' or kind == 'relic') and kind .. '_' .. id or kind
+end
+
 --- One of them as a choice on a screen.
 ---@return table
 function Card(army, kind, id)
     local good = Kinds[kind].Describe(army, id)
-    return { Icon = kind, Tag = Kinds[kind].Tag, Name = good.name, Text = good.text }
+    return { Icon = IconOf(kind, id), Tag = Kinds[kind].Tag, Name = good.name, Text = good.text }
 end

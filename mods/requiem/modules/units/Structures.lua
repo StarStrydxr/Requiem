@@ -1,4 +1,5 @@
--- What The Reclaimed's buildings share: smoking chimneys, factories whose cranes work, and T2 factories.
+-- What The Reclaimed's buildings share: smoking chimneys, factories whose cranes work, T2 factories, T1
+-- buildings that their T2 version grows round, and stations that build.
 
 local Smoke = '/effects/emitters/hydrocarbon_smoke_01_emit.bp'
 
@@ -140,6 +141,175 @@ function Support(Base)
             Base.OnStopBeingBuilt(self, builder, layer)
             for _, dust in ipairs(Dust) do
                 CreateEmitterAtEntity(self, self.Army, dust):ScaleEmitter(3)
+            end
+        end,
+    }
+end
+
+--- A T1 building whose T2 version comes up round it as it upgrades, and then takes its place. FAF keeps the new
+--- building out of sight until it's done; this one is in sight from the start, playing its `AnimationGrow` by how
+--- far it is.
+---@param Base StructureUnit the class it extends
+---@param swap number how far along the old building goes, from 0 to 1
+---@param later? string a bone of the new building that's only there from then on, with what hangs from it
+function Outgrown(Base, swap, later)
+    local Upgrading = Base.UpgradingState
+
+    local function Grow(self, new)
+        -- The engine shows what's half built as a hologram.
+        new:SetMesh(new.Blueprint.Display.MeshBlueprint, true)
+        new:ShowBone(0, true)
+        if later then
+            new:HideBone(later, true)
+        end
+        new.Growing = CreateAnimator(new):PlayAnim(new.Blueprint.Display.AnimationGrow):SetRate(0)
+        new.Trash:Add(new.Growing)
+
+        while not self.Dead and not IsDestroyed(new) and new:GetFractionComplete() < 1 do
+            local done = new:GetFractionComplete()
+            new.Growing:SetAnimationFraction(done)
+            if done >= swap and not self.Gone then
+                self.Gone = true
+                self:HideBone(0, true)
+                if later then
+                    new:ShowBone(later, true)
+                end
+            end
+            WaitTicks(1)
+        end
+    end
+
+    return ClassUnit(Base) {
+        UpgradingState = State(Upgrading) {
+            Main = function(self)
+                local new = self.UnitBeingBuilt
+                Upgrading.Main(self)
+                Grow(self, new)
+            end,
+
+            OnStopBuild = function(self, unitBuilding, order)
+                if unitBuilding.Growing and unitBuilding:GetFractionComplete() == 1 then
+                    unitBuilding.Growing:Destroy()
+                end
+                Upgrading.OnStopBuild(self, unitBuilding, order)
+            end,
+
+            OnFailedToBuild = function(self)
+                if self.Gone then
+                    self.Gone = nil
+                    self:ShowBone(0, true)
+                end
+                Upgrading.OnFailedToBuild(self)
+            end,
+        },
+    }
+end
+
+--- A mass extractor whose `AnimationOpen` runs for as long as it works.
+---@param Base MassCollectionUnit the class it extends
+function Pumping(Base)
+    return ClassUnit(Base) {
+        OnStopBeingBuilt = function(self, builder, layer)
+            Base.OnStopBeingBuilt(self, builder, layer)
+            self.Pump = CreateAnimator(self):PlayAnim(self.Blueprint.Display.AnimationOpen, true)
+            self.Trash:Add(self.Pump)
+        end,
+
+        OnProductionPaused = function(self)
+            Base.OnProductionPaused(self)
+            if self.Pump then
+                self.Pump:SetRate(0)
+            end
+        end,
+
+        OnProductionUnpaused = function(self)
+            Base.OnProductionUnpaused(self)
+            if self.Pump then
+                self.Pump:SetRate(1)
+            end
+        end,
+    }
+end
+
+-- How long a sonar's bell stays down and up, in seconds.
+local Dip = 4
+
+--- A sonar whose `Bell` goes down to listen and comes up again.
+---@param Base SonarUnit the class it extends
+---@param deep number how far down, in the game's units
+function Dipping(Base, deep)
+    local function Listen(self)
+        local bell = CreateSlider(self, 'Bell', 0, 0, 0, deep / Dip * 2.5, true)
+        self.Trash:Add(bell)
+        while not self.Dead do
+            bell:SetGoal(0, -deep, 0)
+            WaitSeconds(Dip)
+            bell:SetGoal(0, 0, 0)
+            WaitSeconds(Dip)
+        end
+    end
+
+    return ClassUnit(Base) {
+        OnStopBeingBuilt = function(self, builder, layer)
+            Base.OnStopBeingBuilt(self, builder, layer)
+            self:ForkThread(Listen)
+        end,
+    }
+end
+
+--- A building that builds, mends and salvages what's in reach. FAF only has the Cybrans' one, with its flying
+--- robots, and the UEF's, with its drone.
+---@param Base StructureUnit the class it extends
+---@param Busy fun(unit: Unit, busy: boolean) moves its arms, or puts them away
+function Station(Base, Busy)
+    local Effects = import('/lua/effectutilities.lua')
+
+    return ClassUnit(Base) {
+        OnCreate = function(self)
+            Base.OnCreate(self)
+            self.BuildEffectBones = self.Blueprint.General.BuildBones.BuildEffectBones
+            self.BuildEffectsBag = TrashBag()
+        end,
+
+        CreateBuildEffects = function(self, unitBeingBuilt, order)
+            if unitBeingBuilt.BuildingCube then
+                Effects.CreateUEFBuildSliceBeams(self, unitBeingBuilt, self.BuildEffectBones, self.BuildEffectsBag)
+            else
+                Effects.CreateDefaultBuildBeams(self, unitBeingBuilt, self.BuildEffectBones, self.BuildEffectsBag)
+            end
+        end,
+
+        OnStartBuild = function(self, unitBeingBuilt, order)
+            Base.OnStartBuild(self, unitBeingBuilt, order)
+            self.Making, self.Order = unitBeingBuilt, order
+            Busy(self, true)
+        end,
+
+        OnStopBuild = function(self, unitBeingBuilt, order)
+            Base.OnStopBuild(self, unitBeingBuilt, order)
+            self.Making = nil
+            Busy(self, false)
+        end,
+
+        OnFailedToBuild = function(self)
+            Base.OnFailedToBuild(self)
+            self.Making = nil
+            Busy(self, false)
+        end,
+
+        OnPaused = function(self)
+            Base.OnPaused(self)
+            if self.Making then
+                self:StopBuildingEffects(self.Making)
+                Busy(self, false)
+            end
+        end,
+
+        OnUnpaused = function(self)
+            Base.OnUnpaused(self)
+            if self.Making and not IsDestroyed(self.Making) then
+                self:StartBuildingEffects(self.Making, self.Order)
+                Busy(self, true)
             end
         end,
     }

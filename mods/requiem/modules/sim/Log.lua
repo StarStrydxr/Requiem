@@ -46,9 +46,8 @@ end
 ---@return boolean ok
 ---@return any result
 function Guard(what, run, a, b, c)
-    local ok, result = xpcall(function() return run(a, b, c) end, function(message)
-        return tostring(message) .. '\n' .. debug.traceback()
-    end)
+    -- Not `xpcall`: the original game hasn't got one. Its `pcall` adds the traceback to the message itself.
+    local ok, result = pcall(run, a, b, c)
     if not ok then
         Error(what .. ': ' .. tostring(result))
     end

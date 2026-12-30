@@ -61,6 +61,7 @@ local function Offer(army, title, visit, again, buttons, leave)
         Title = title,
         Text = 'You have ' .. money .. ' Coalition Coins.' .. (table.getn(visit.Stock) == 0 and ' There is nothing here that you do not own.' or ''),
         Choices = choices,
+        Again = again,
         OnPick = function(picker, choice)
             if does[choice] then
                 does[choice]()

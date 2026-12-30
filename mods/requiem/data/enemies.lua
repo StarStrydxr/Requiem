@@ -21,11 +21,32 @@ Units = {
     heavy_artillery = { 'uel0304', 'ual0304', 'url0304', 'xsl0304', 'uel0304' },
     support_commander = { 'uel0301', 'ual0301', 'url0301', 'xsl0301', 'uel0301' },
     commander = { 'uel0001', 'ual0001', 'url0001', 'xsl0001', 'rcl0001' },
+    transport = { 'uea0104', 'uaa0104', 'ura0104', 'xsa0104', 'uea0104' }, -- T2, for modules/sim/Airlift.lua
 
+    engineer = { 'uel0105', 'ual0105', 'url0105', 'xsl0105', 'rcl0105' },
+
+    -- Buildings (data/strongholds.lua).
     factory = { 'ueb0101', 'uab0101', 'urb0101', 'xsb0101', 'rcb0101' },
+    heavy_factory = { 'ueb0201', 'uab0201', 'urb0201', 'xsb0201', 'rcb0201' },
+    great_factory = { 'ueb0301', 'uab0301', 'urb0301', 'xsb0301', 'ueb0301' },
+    air_factory = { 'ueb0102', 'uab0102', 'urb0102', 'xsb0102', 'rcb0102' },
+    mex = { 'ueb1103', 'uab1103', 'urb1103', 'xsb1103', 'rcb1103' },
+    hydro = { 'ueb1102', 'uab1102', 'urb1102', 'xsb1102', 'rcb1102' },
+    radar = { 'ueb3101', 'uab3101', 'urb3101', 'xsb3101', 'rcb3101' },
+    wall = { 'ueb5101', 'uab5101', 'urb5101', 'xsb5101', 'rcb5101' },
+    shield = { 'ueb4202', 'uab4202', 'urb4202', 'xsb4202', 'rcb4202' },
+    artillery_post = { 'ueb2303', 'uab2303', 'urb2303', 'xsb2303', 'rcb2303' },
+    heavy_anti_air = { 'ueb2204', 'uab2204', 'urb2204', 'xsb2204', 'rcb2204' },
     power = { 'ueb1101', 'uab1101', 'urb1101', 'xsb1101', 'rcb1101' },
     turret = { 'ueb2101', 'uab2101', 'urb2101', 'xsb2101', 'rcb2101' },
-    heavy_turret = { 'ueb2301', 'uab2301', 'urb2301', 'xsb2301', 'ueb2301' },
+    heavy_turret = { 'ueb2301', 'uab2301', 'urb2301', 'xsb2301', 'rcb2301' },
     anti_air = { 'ueb2104', 'uab2104', 'urb2104', 'xsb2104', 'rcb2104' },
     gate = { 'ueb0304', 'uab0304', 'urb0304', 'xsb0304', 'ueb0304' },
+
+    -- From FAF's campaigns, for what fights are about (modules/sim/Goals.lua).
+    truck = { 'uec0001', 'uec0001', 'uec0001', 'uec0001', 'uec0001' },
+    beacon = { 'uec1904', 'uac1902', 'urc1902', 'xsc1902', 'urc1902' },
 }
+
+-- The same, for those that aren't anybody's own.
+Special = { archive = 'urc1901', carrier = 'ope6003', pod = 'ope3001' }

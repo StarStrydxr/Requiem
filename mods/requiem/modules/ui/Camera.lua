@@ -1,7 +1,11 @@
 -- The camera at a gate, as in FAF's co-op missions: black bars, a look at the part of the map that
--- opened, one at the enemy's base, and then the player's own commander (modules/sim/Gate.lua).
+-- opened, one at the enemy's base, and then the player's own commander (modules/sim/Gate.lua). The
+-- mod's own panel is gone meanwhile.
 
+local Airlift = import('/mods/requiem/modules/ui/Airlift.lua')
+local Debug = import('/mods/requiem/modules/ui/Debug.lua')
 local GameMain = import('/lua/ui/game/gamemain.lua')
+local Hud = import('/mods/requiem/modules/ui/Hud.lua')
 local LayoutHelpers = import('/lua/maui/layouthelpers.lua')
 local Style = import('/mods/requiem/modules/ui/Style.lua')
 local UIUtil = import('/lua/ui/uiutil.lua')
@@ -14,7 +18,8 @@ local BaseWidth = 110
 -- the other parts of the map, with deposits that nobody can build on.
 local Farthest = 1.05
 
-local Caption
+-- What's written in the lower bar, and the smaller line under it.
+local Caption, Below
 
 -- Counts the camera's trips, so that one stops when the next begins.
 local Trip = 0
@@ -22,7 +27,7 @@ local Trip = 0
 local function Say(text)
     if Caption then
         Caption:Destroy()
-        Caption = nil
+        Caption, Below = nil, nil
     end
     if text then
         local frame = GetFrame(0)
@@ -30,10 +35,29 @@ local function Say(text)
         -- Above the lower bar, which is a tenth of the screen.
         Layouter(Caption):AtHorizontalCenterIn(frame):FromBottomIn(frame, 0.12):Color(Style.Theme().accent):DisableHitTest():End()
         Caption.Depth:Set(frame:GetTopmostDepth() + 2)
+        Below = UIUtil.CreateText(Caption, '', 14, UIUtil.bodyFont, true)
+        Layouter(Below):AtHorizontalCenterIn(Caption):AnchorToBottom(Caption, 14):Over(Caption, 1):Color(Style.Grey):DisableHitTest():End()
     end
 end
 
+--- Writes something small under what's written.
+---@param text string
+function Note(text)
+    if Below then
+        Below:SetText(text)
+    end
+end
+
+--- What's written, for tests/engine.
+---@return string
+function Text()
+    return Caption and Caption:GetText() .. ' | ' .. Below:GetText() or ''
+end
+
 local function Bars(on)
+    Hud.SetFilming(on)
+    Debug.SetFilming(on)
+    Airlift.SetFilming(on)
     if on then
         GameMain.ShowNISBars()
     else

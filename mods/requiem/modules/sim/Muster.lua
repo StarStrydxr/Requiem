@@ -1,13 +1,16 @@
 -- What's asked before the first fight of a run: who goes, what an expedition takes along, and which
 -- burdens are carried. Each is a screen that leads to the next (modules/sim/Screens.lua).
 
+local Avatars = import('/mods/requiem/modules/sim/Avatars.lua')
 local Burdens = import('/mods/requiem/modules/sim/Burdens.lua')
+local Commander = import('/mods/requiem/modules/sim/Commander.lua')
 local Commanders = import('/mods/requiem/data/commanders.lua').Commanders
 local Expedition = import('/mods/requiem/modules/sim/Expedition.lua')
 local Levels = import('/mods/requiem/data/service.lua').Levels
 local Log = import('/mods/requiem/modules/sim/Log.lua')
 local Record = import('/mods/requiem/modules/sim/Record.lua')
 local Relics = import('/mods/requiem/modules/sim/Relics.lua')
+local Rewards = import('/mods/requiem/modules/sim/Rewards.lua')
 local Tech = import('/mods/requiem/modules/sim/Tech.lua')
 
 --- The first of these steps that has something to ask. Each is told how to go on to the rest.
@@ -29,13 +32,21 @@ local function Then(screen, after)
         return
     end
     local OnPick = screen.OnPick
-    screen.OnPick = function(army, choice)
-        return Then(OnPick(army, choice), after) or after()
+    screen.OnPick = function(army, choice, text)
+        return Then(OnPick(army, choice, text), after) or after()
     end
     return screen
 end
 
---- Who a player goes as.
+--- Makes somebody the player's commander, with what they bring.
+local function Send(army, name, icon, relic, tech)
+    Commander.Introduce(army, name, icon)
+    Relics.Give(army, relic)
+    Tech.Give(army, tech)
+    Log.Info('army ' .. army .. ' goes as ' .. name)
+end
+
+--- Who a player goes as: one of their faction's commanders, or one of their own.
 ---@param army number
 ---@param title string
 ---@return table? screen nil for a faction that has nobody to choose from
@@ -47,16 +58,17 @@ function CommanderScreen(army, title)
     local level, points = Record.LevelOf(army)
     local choices = {}
     for _, commander in ipairs(Commanders[faction]) do
-        local relic, tech = Relics.Find(commander.relic), Tech.Find(commander.tech)
         local here = commander.level <= level
         table.insert(choices, {
             Icon = 'commander',
             Tag = here and 'Brings a relic and a technology' or 'Service level ' .. commander.level,
             Name = commander.name,
-            Text = commander.text .. '\n\n' .. relic.name .. ': ' .. relic.text .. '\n\n' .. tech.name .. ': ' .. tech.text,
+            Text = commander.text .. '\n\n' .. Avatars.Describe(commander.relic, commander.tech),
             Off = not here,
         })
     end
+    local made = table.getn(Avatars.Of(army))
+    table.insert(choices, { Button = true, Name = made == 0 and 'Make your own' or 'Your avatars (' .. made .. ')' })
     local needed = Levels[level + 1]
     return {
         Title = title,
@@ -65,11 +77,26 @@ function CommanderScreen(army, title)
         Take = 'Send',
         OnPick = function(picker, choice)
             local commander = Commanders[faction][choice]
-            Relics.Give(picker, commander.relic)
-            Tech.Give(picker, commander.tech)
-            Log.Info('army ' .. picker .. ' goes as ' .. commander.name)
+            if commander then
+                return Send(picker, commander.name, 'commander', commander.relic, commander.tech)
+            end
+            return Avatars.Screen(picker, function(avatar)
+                Send(picker, avatar.Name, avatar.Icon, avatar.Relic, avatar.Tech)
+            end, function() return CommanderScreen(picker, title) end)
         end,
     }
+end
+
+--- Everyone starts an act with a relic. This comes after whatever else is asked before it.
+---@param army number
+---@param act number
+---@param before? table a screen
+---@return table? screen
+function WithRelic(army, act, before)
+    local function Relic()
+        return Rewards.Screen(army, { 'relic' }, 'Act ' .. act .. ' begins. Take one along.')
+    end
+    return Then(before, Relic) or Relic()
 end
 
 --- Everything a player is asked before a new run.

@@ -1,4 +1,5 @@
--- What The Reclaimed's units share: wheels, fans, hinges, weapons that throw parts of the unit, and claws.
+-- What The Reclaimed's units share: wheels, fans, hinges, guns that stand up, weapons that throw parts of the
+-- unit, and claws.
 
 local EffectUtilities = import('/lua/effectutilities.lua')
 
@@ -74,13 +75,32 @@ function Reloading(Base, bones, seconds)
     }
 end
 
+--- A gun that stands up at an angle until it has something to shoot at, and stays the way it last aimed.
+---@param Base Weapon the class it extends
+---@param pitch number in radians
+function Resting(Base, pitch)
+    return ClassWeapon(Base) {
+        OnCreate = function(self)
+            Base.OnCreate(self)
+            local aim = self:GetAimManipulator()
+            if aim then
+                aim:SetResetPoseTime(9999999)
+                aim:SetHeadingPitch(0, pitch)
+            end
+        end,
+    }
+end
+
 -- How much faster than another engineer theirs reclaim.
 local ReclaimSpeed = 1.25
 
---- An engineer that reclaims fast, with the claw at `Claw_Tip`, and crosses water as it is.
+--- An engineer that reclaims fast, with a claw, and crosses water as it is.
 ---@param Base ConstructionUnit the class it extends
 ---@param Lean fun(unit: Unit, out: boolean) moves the claw out over what's reclaimed, or back
-function Salvaging(Base, Lean)
+---@param claw? string the claw's bone, `Claw_Tip` without it
+function Salvaging(Base, Lean, claw)
+    local bones = { claw or 'Claw_Tip' }
+
     return ClassUnit(Base) {
         --- FAF's engineers fold their tracks away on water. These just float.
         TransformThread = function(self, water)
@@ -104,7 +124,7 @@ function Salvaging(Base, Lean)
         end,
 
         CreateReclaimEffects = function(self, target)
-            EffectUtilities.PlayReclaimEffects(self, target, { 'Claw_Tip' }, self.ReclaimEffectsBag)
+            EffectUtilities.PlayReclaimEffects(self, target, bones, self.ReclaimEffectsBag)
         end,
     }
 end

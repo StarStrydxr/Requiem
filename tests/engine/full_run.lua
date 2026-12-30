@@ -1,15 +1,20 @@
 -- Goes through a whole act in the real engine, without fighting: it wins every fight with the debug
--- commands, picks something on every screen, votes, and gates on. All players do the same.
--- tests/engine.py starts it, for every act and faction and for eight players, and reads the log.
+-- commands, picks something on every screen, votes, trades, and gates on. All players do the same, and bots
+-- play for themselves. tests/engine.py starts it, for every act and faction, for eight players, and with bots,
+-- and reads the log.
 --
 -- Acts 4 and 5 are as long as an act can be, in a run of five.
 --
 -- Debugging is on, so the mod itself checks each commander and base after every gate (Debug.lua).
 
+local Atlas = import('/mods/requiem/modules/sim/Atlas.lua')
+local Bots = import('/mods/requiem/modules/sim/Bots.lua')
 local Commander = import('/mods/requiem/modules/sim/Commander.lua')
 local Debug = import('/mods/requiem/modules/sim/Debug.lua')
 local Enemies = import('/mods/requiem/modules/sim/Enemies.lua')
 local Log = import('/mods/requiem/modules/sim/Log.lua')
+local Maps = import('/mods/requiem/data/maps.lua')
+local Places = import('/mods/requiem/modules/sim/Places.lua')
 local Relics = import('/mods/requiem/modules/sim/Relics.lua')
 local Route = import('/mods/requiem/modules/sim/Route.lua')
 local Run = import('/mods/requiem/modules/sim/Run.lua')
@@ -32,6 +37,19 @@ end
 
 local Players = Run.Players()
 local Army = Players[1]
+
+-- The players who are people, or play them here.
+local People = {}
+for _, army in ipairs(Players) do
+    if not Bots.IsBot(ArmyBrains[army]) then
+        table.insert(People, army)
+    end
+end
+
+-- In a run together they vote on the next map too.
+if Players[2] then
+    Atlas.SetWay('choose')
+end
 local Failed = 0
 
 local function Check(what, ok)
@@ -53,14 +71,53 @@ local function Spoil(army)
     unit:AddVetExperience(3000, true)
 end
 
+--- Whether everyone's defences are on the side that the enemy is on.
+local function CheckBase(army, number)
+    local at, enemy = Places.OfPlayer(Route.PartHere(), number), Places.OfOpponent(Route.PartHere(), number)
+    local defences = ArmyBrains[army]:GetListOfUnits(categories.STRUCTURE * categories.DEFENSE * categories.DIRECTFIRE, false)
+    local ahead = 0
+    for _, defence in ipairs(defences) do
+        local there = defence:GetPosition()
+        if VDist2(there[1], there[3], enemy[1], enemy[2]) < VDist2(at[1], at[2], enemy[1], enemy[2]) - 15 then
+            ahead = ahead + 1
+        end
+    end
+    local walls = ArmyBrains[army]:GetCurrentUnits(categories.WALL)
+    Check(table.getn(defences) .. ' point defences and ' .. walls .. ' walls of army ' .. army .. ' are in front', ahead == table.getn(defences) and walls >= math.min(2, table.getn(defences)))
+end
+
+--- Bots do something with what they have.
+local function CheckBots()
+    local before = {}
+    for _, army in ipairs(Players) do
+        before[army] = ArmyBrains[army]:GetCurrentUnits(categories.ALLUNITS)
+        Commander.UnitOf(army):SetCanTakeDamage(false)
+    end
+    WaitSeconds(75)
+    for _, army in ipairs(Players) do
+        if Bots.IsBot(ArmyBrains[army]) then
+            local brain = ArmyBrains[army]
+            local units = brain:GetCurrentUnits(categories.ALLUNITS)
+            Check('bot ' .. army .. ' went from ' .. before[army] .. ' to ' .. units .. ' units', units > before[army])
+            Check('and builds an army', brain:GetCurrentUnits(categories.MOBILE * categories.LAND - categories.ENGINEER - categories.COMMAND) > 0)
+            Check('and has a relic and a technology', Relics.OwnedBy(army)[2] ~= nil and Tech.OwnedBy(army)[1] ~= nil)
+        end
+        Commander.UnitOf(army):SetCanTakeDamage(true)
+    end
+end
+
 local function PlayFight(fights)
     local stop = Route.Where()
     WaitSeconds(6)
     Check('the fight at stop ' .. stop .. ' is being played', Phase() == 'sector' and Sector.State().Data == Route.FightHere())
     Check('there is an opponent for every player', table.getn(Enemies.Active()) == table.getn(Players) and Enemies.CountFighting() == table.getn(Players))
-    for _, army in ipairs(Players) do
+    if fights == 1 and table.getn(People) < table.getn(Players) then
+        CheckBots()
+    end
+    for number, army in ipairs(Players) do
+        CheckBase(army, number)
         local levels = Commander.UnitOf(army).VetLevel
-        Check('veterancy of army ' .. army .. ' carried over', fights == 1 and levels == 0 or fights > 1 and levels > 0)
+        Check('veterancy of army ' .. army .. ' carried over', fights == 1 and (levels == 0 or Bots.IsBot(ArmyBrains[army])) or fights > 1 and levels > 0)
         Spoil(army)
         if fights == 1 then
             Debug.Do(army, 'relic', 'gun')
@@ -90,7 +147,7 @@ local function Answer(army, screen, answers)
     local choice = answers < 6 and free or count
     if screen.Map then
         local planned = Paths[ArmyBrains[Army]:GetFactionIndex()][Route.Where()]
-        -- The first time there's a look at the supplies, which is the last button.
+        -- The first time there's a look at the last button: the supplies, or trading when there's somebody to do it with.
         choice = answers == 1 and count or planned and not screen.Choices[planned].Off and planned or free
     end
     Check('a pick is taken: ' .. screen.Title .. ', ' .. screen.Choices[choice].Name, Screens.Pick(army, screen.Number, choice))
@@ -125,7 +182,7 @@ ForkThread(function()
             saved = true
             CheckSaving()
         end
-        for _, army in ipairs(Players) do
+        for _, army in ipairs(People) do
             local screen = Screens.Describe(army)
             if screen then
                 answers[screen.Title .. army] = (answers[screen.Title .. army] or 0) + 1
@@ -136,8 +193,16 @@ ForkThread(function()
     end
     Check('the act is won', Phase() == 'won')
     Check('the boss was the last of at least two fights', fights >= 2 and Route.KindHere() == 'boss')
+    -- With others there it may have been given away.
+    local technologies, relics = 0, 0
     for _, army in ipairs(Players) do
-        Check('army ' .. army .. ' has a technology and its relics', table.getn(Tech.OwnedBy(army)) > 0 and table.getn(Relics.OwnedBy(army)) >= 2)
+        technologies, relics = technologies + table.getn(Tech.OwnedBy(army)), relics + table.getn(Relics.OwnedBy(army))
+    end
+    Check('everyone took technologies and relics', technologies >= table.getn(Players) and relics >= 3 * table.getn(Players))
+    local next = Run.State().NextMap
+    if Run.State().Act < Run.State().Acts then
+        Check('it goes on on a map of the next act: ' .. tostring(next), Maps.Maps[next].act == Run.State().Act + 1)
+        Check('of the same series, or as they voted', Players[2] or Maps.Maps[next].series == Maps.Maps[Atlas.MapHere()].series)
     end
     LOG('Requiem test: finished with ' .. Failed .. ' failure(s)')
 end)

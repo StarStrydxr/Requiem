@@ -4,19 +4,19 @@ A path-based roguelike mod for Supreme Commander: Forged Alliance, for one to ei
 
 Your commander gates into hostile ground, fights through a short objective, and gates out again. You choose the route, collect technology, relics and base parts along it, and try to beat every act of the run. If your commander dies, the run is over.
 
-There are three modes: the **roguelike** for any number of players, and for one player the **[Expedition](#expedition)**, where you take things along and bring others home, and a **[Campaign](#the-campaign)** with a story.
+There are three modes: the **roguelike** for any number of players and [bots](#bots), and for one player the **[Expedition](#expedition)**, where you take things along and bring others home, and a **[Campaign](#the-campaign)** with a story.
 
-> **Status: a test version.** All three modes are there, with up to five acts, co-op for up to eight, and saved runs. It has been tested on RTS Core Engine but hardly played, so every number is a guess. [What isn't there yet](#planned).
+> **Status: a test version.** All three modes are there, with three series of five maps, enemy bases that expand, co-op and bots for up to eight, and saved runs. It has been tested on RTS Core Engine but hardly played, so every number is a guess. [What isn't there yet](#planned).
 
-**Contents:** [Installing](#installing) · [The short version](#the-short-version) · [How to play](#how-to-play) · [Your commander](#your-commander) · [Your base](#your-base) · [Rewards](#rewards) · [Coalition Coins](#coalition-coins) · [The enemy](#the-enemy) · [Options](#options) · [Service](#service-to-a-faction) · [Burdens](#burdens) · [Expedition](#expedition) · [The campaign](#the-campaign) · [Co-op](#co-op) · [Saved runs](#saved-runs) · [Planned](#planned) · [Known limits](#known-limits) · [Still undecided](#still-undecided)
+**Contents:** [Installing](#installing) · [The short version](#the-short-version) · [How to play](#how-to-play) · [Your commander](#your-commander) · [Your base](#your-base) · [Rewards](#rewards) · [Coalition Coins](#coalition-coins) · [The enemy](#the-enemy) · [Options](#options) · [Maps](#maps) · [Service](#service-to-a-faction) · [Burdens](#burdens) · [Expedition](#expedition) · [The campaign](#the-campaign) · [Co-op](#co-op) · [Bots](#bots) · [Trading](#trading) · [Saved runs](#saved-runs) · [Planned](#planned) · [Known limits](#known-limits) · [Still undecided](#still-undecided)
 
 ## Installing
 
-You need the game (Steam or GOG), the [FAF client](https://www.faforever.com) installed and run once, and [RTS Core Engine](https://github.com/ThomasMonkman/rts-core-engine). Requiem is an ordinary mod, so it runs on the engine you already have. It's written for the FAF client's own game too, but nobody has tried it there yet.
+You need the game (Steam or GOG), the [FAF client](https://www.faforever.com) installed and run once, and [RTS Core Engine](https://github.com/ThomasMonkman/rts-core-engine). Requiem is an ordinary mod, so it runs on the engine you already have. It's written for the FAF client's own game too. v0.3.0 didn't work there: the run stopped as soon as it started. v0.4.0 fixes that, but nobody has tried the fix in the game yet.
 
 1. Download the newest zip from [Releases](https://github.com/StarStrydxr/Requiem/releases), and copy its `mods` and `maps` folders into `Documents\My Games\Gas Powered Games\Supreme Commander Forged Alliance`. Don't rename anything inside them.
 2. Start your engine. Turn on **Requiem** in the **Mods Manager**.
-3. Choose **Skirmish**, pick the map **Requiem act 1: The Verge** and your faction, leave the slots nobody plays empty, and launch. The mod's [options](#options) are with the lobby's others.
+3. Choose **Skirmish**, pick one of the maps called **Requiem act 1** and your faction, put an AI in a slot if you want a [bot](#bots) along, leave the others empty, and launch. The mod's [options](#options) are with the lobby's others.
 
 In co-op, everyone needs the mod and maps from the same zip. The host opens **Multiplayer LAN > Create** and shares the join code it copies to the clipboard. Everyone else pastes it into the address box, with port 1.
 
@@ -25,16 +25,18 @@ If you're working on the mod, install it from this repository with `dev\install.
 ## The short version
 
 - A run is **three acts of five stops**, unless you [choose otherwise](#options). Each act is a map of its own. Fights last about 5 minutes, an act about 30.
-- You choose **who goes**: each of your faction's commanders brings a relic and a technology.
+- You choose **who goes**: one of your faction's commanders, or [an avatar you made](#your-own-avatars). Each brings a relic and a technology.
+- **Every act starts with a relic:** you choose one of three.
 - **You keep** your commander, technology, relics, base modules, blueprints and money.
 - **You lose** your base, your army and every commander upgrade at each gate.
 - Your commander starts every sector at **full health**.
 - You start each sector with a **ready-made base** that improves as the run goes on.
 - You earn **Coalition Coins (CC)** and spend them between stops, or at a merchant.
 
-Four things worth knowing before the first fight:
+Five things worth knowing before the first fight:
 
 - **Build at once.** Your base is ready, and the first wave leaves after 40 seconds.
+- **Don't take forever.** The enemy's engineers keep [building outposts](#outposts), and in most fights it flies in [reinforcements](#reinforcements) after 6½ minutes on Normal.
 - **You're shown where the enemy is.** The camera goes there when you arrive, and a marker stays on the map.
 - **Overcharge** support commanders. It does most of the work, and your base has the energy storage it needs. Keep that storage alive.
 - **The build menu only shows what you've unlocked.** That's meant to be so.
@@ -43,7 +45,9 @@ Four things worth knowing before the first fight:
 
 ### 0. Choose who goes
 
-Before the first fight you choose one of your faction's commanders. They're all the same unit, and differ in the relic and the technology they start with. The first is always there, and [service](#service-to-a-faction) to the faction opens the others.
+Before the first fight you choose one of your faction's commanders. They're all the same unit, and differ in the relic and the technology they start with. The first is always there, and [service](#service-to-a-faction) to the faction opens the others. Or make [your own](#your-own-avatars).
+
+Then you choose one of three relics. You get another at the start of every act.
 
 ### 1. Pick your route
 
@@ -72,29 +76,81 @@ While you choose, **Buy supplies** offers you two technologies and a base module
 
 ### 2. Win the fight
 
-Your commander gates in, your base is already standing, and the panel at the top says what to do. Click it to see where.
+Your commander gates in, your base is already standing, and the panel at the top says what to do. Click it to see where. The **−** in its corner makes it a single line, and the game remembers that.
 
 On arrival, the camera shows you the enemy's base and then your commander. A ping marks both, a marker stays on the enemy's base, and the panel says which way it is.
 
 | Fight | To win it |
 |---|---|
-| The landing | Hold out for 4½ minutes |
+| The landing | Hold out for 4½, 5½ or 6½ minutes |
 | The foundry | Destroy every enemy factory |
 | The hunter | Kill the support commanders. They come for you after 3½ minutes |
-| The gatekeeper | Protect a quantum gate for 4½ minutes |
-| The relay | Hold the middle with ground units, for a minute in all, with no enemy in it |
+| The gatekeeper | Protect a quantum gate for 4½, 5½ or 6½ minutes |
+| The relay | Hold the middle with ground units, for 60, 80 or 100 seconds in all, with no enemy in it |
+| The convoy | Stop the trucks. Four convoys of three cross the middle, a minute apart, and up to 6, 5 or 3 trucks may get away. More players meet more trucks |
+| The archive | Capture a guarded building with an engineer or your commander, then keep it for 60, 80 or 100 seconds |
+| The carrier | Bring a slow truck to its goal. It moves while your ground units are beside it and no enemy is near. Nobody fires at it |
+| The three hills | Collect 100, 130 or 160 points. Each of three places you hold gives one a second |
+| The beacons | Destroy three guarded beacons, which stand far apart. Each one that stands makes every wave 10% bigger |
+| The broken gate | Repair a quantum gate in the middle. Engineers and commanders do it by standing beside it, for free. The enemy goes for it once you do |
 | **Elite:** The stronghold | Destroy every factory, behind real defences |
-| **Elite:** The siege | Hold out for 6 minutes, against more |
+| **Elite:** The siege | Hold out for 6, 7½ or 9 minutes, against more |
 | **Elite:** The pack | Kill the support commanders. They come sooner, with company |
+| **Elite:** The column | Stop five convoys with real escorts, and let fewer trucks get away |
+| **Elite:** The chain | Destroy three tougher beacons, with twice the guards |
 | **Bosses** | Kill the enemy commanders. Every act has its own boss, and the last is always Requiem |
 
-The bonus goal is optional: win quickly, keep every commander above half its health, take extra mass points, destroy a factory, or lose none. If you lose the quantum gate but your commander lives, you move on without a reward.
+Where there are three numbers, they're for Easy, Normal and Hard. What a fight is about has a ring on the ground and a marker on the map.
+
+If you lose a quantum gate or the archive, or too many trucks get away, but your commander lives, you move on without a reward.
 
 Waves keep coming and keep growing, and kills pay nothing, so there's no reason to stay longer than you need.
 
+#### Bonus goals
+
+Every fight has one, and it's optional. It's one of these, if it can be done there:
+
+| Bonus goal | |
+|---|---|
+| Win within 5 minutes | |
+| No commander falls below half its health | |
+| Every player has 7 mass extractors | |
+| Destroy an enemy factory | |
+| Lose no factory, or no mass extractor | Two different goals |
+| Destroy 2 enemy [outposts](#outposts) | |
+| Kill 2 enemy engineers | They're replaced, so there will be a second one |
+| Nobody loses more than 15 tanks, bots or aircraft | |
+| Your commanders destroy 10 units themselves | All of them together |
+| Every player reclaims mass | 120 in act 1, up to 1,200 in act 5 |
+| A commander stands in the middle | For 20 seconds in all |
+| Reach the supply pod with a ground unit | It's towards the enemy, and holds mass for everyone |
+| Every player has an army | 25 tanks, bots or aircraft at once in act 1, and fewer later |
+| No truck gets away | In a convoy |
+
+#### Reinforcements
+
+In a fight that isn't over by itself after some time, the enemy loses patience. That's all of them but holding out, protecting the gate and stopping convoys. Transports bring more units from behind each opponent's base, whether it still has a factory or not. The panel warns you a minute ahead.
+
+| | Easy | Normal | Hard |
+|---|---|---|---|
+| The first come after | 8 minutes | 6½ minutes | 5 minutes |
+
+After that they come every 75 seconds, and there are more of them every time.
+
+#### Settlements
+
+About half of the fights have a settlement in them: civilian buildings, off to the side between the two bases. A marker shows where. The archive, the carrier, the three hills and the beacons never do, because they need its place. The bonus goal is about it then:
+
+| Settlement | What it does | Bonus goal, one of these |
+|---|---|---|
+| **Neutral** | Nothing. The enemy's units tear it down when they have nothing better to do | At least half of it still stands at the end, or you capture one of its buildings with an engineer |
+| **Hostile** | It has two turrets, and is on the enemy's side | You destroy all of it, or capture one of its buildings |
+
+An [option](#options) allows only one kind, or none.
+
 ### 3. Gate out
 
-Pick your reward, then your next stop. The operation area expands and you see where you're going. Then your commander gates there, and everything else stays behind.
+Pick your reward, then your next stop. Each card says what kind of ground it's on. The operation area expands and you see where you're going. The panel is out of the way until you've arrived. Then your commander gates there, and everything else stays behind.
 
 ### 4. Beat the boss
 
@@ -119,6 +175,19 @@ First-stage RAS can also be a starting upgrade, but only through fragments (belo
 
 The usual slot rules still apply. If two items need the same slot, the newer one is on at the start, and you can build the older one again during the fight.
 
+### Your own avatars
+
+**Make your own**, on the screen where you choose who goes, makes a commander of yours: a name, one of eight emblems, one basic relic and one basic technology. Their name is on the unit in every fight.
+
+| One relic | One technology |
+|---|---|
+| **Light frames:** your land units move 20% faster | **Light artillery:** T1 mobile artillery |
+| **Long sights:** your point defence reaches 25% further | **Air wing:** T1 air factory, interceptors and scouts |
+| **Field repairs:** your mobile units repair 5 health a second | **Anti-air turrets:** T1, and T2 flak once you can build T2 |
+| **Engineer corps:** four extra engineers gate in with you | **Logistics:** mass storage and T2 radar |
+
+You can keep four, and change or delete them on the same screen. They stay with you between runs and can go for any faction. Fights you win with one are service to the faction you play, but they never start with more than this. The faction's own commanders do.
+
 ### RAS, the jackpot
 
 The first stage of the Resource Allocation System is the only economy upgrade you can start with, and the hardest item in the game to get.
@@ -134,6 +203,8 @@ It gives 12 to 18 mass and 1,700 to 2,700 energy a second depending on faction. 
 ## Your base
 
 You never rebuild from nothing. Each sector starts with a finished base for your faction, and it gets a little better twice an act.
+
+**Its defences face the enemy.** Point defences stand in front, each behind three walls, with anti-air, shields and missile defence just behind them. Extractors, power, storage and factories are at the back or to the sides.
 
 | From | Added | Total worth in mass |
 |---|---|---|
@@ -168,7 +239,13 @@ These free steps are all T1. **Base modules** are where the better parts come fr
 | **Blueprint** | Lets you build a banned upgrade during a sector | The whole run, but you rebuild it each sector |
 | **RAS fragment** | Enough of them make first-stage RAS a starting upgrade | The whole run |
 
-There are 15 technologies, 23 relics and 7 base modules. Three of the technologies, T3 land among them, are only offered from act 2 on. Eight of the relics belong to one faction each, and [service](#service-to-a-faction) opens them.
+There are 21 technologies, 32 relics and 7 base modules, and each technology and relic has an icon of its own. Some of the technologies are only offered later: T3 land from act 2 on, T3 air, power and shields from act 3. Eight of the relics belong to one faction each, and [service](#service-to-a-faction) opens them.
+
+**The Airlift** is a relic with a button of its own, to the right of the panel at the top. Click it, then the ground, and a transport sets six T2 units down there: four tanks, a missile launcher and mobile flak. The first can come 45 seconds after you arrive, and another every 3 minutes. A workshop makes it T3: two assault bots and heavy artillery.
+
+**The Prototype** is a technology for runs of four or five acts, because it's only offered from act 4 on. It lets you build one land or air experimental in every fight. An experimental costs more than a five-minute fight makes, so the Coalition pays two thirds of it as it's built. If you lose it, that was the one for this fight, and its wreck gives nothing.
+
+**What you have** is listed below the cards whenever you choose something. Hold the mouse over one to see what it does.
 
 ## Coalition Coins
 
@@ -181,7 +258,7 @@ Each player has their own stock at both, at the same prices.
 
 | For sale | Supplies | Merchant | Price in CC |
 |---|---|---|---|
-| Technology | 2 | 3 | 60 to 180 |
+| Technology | 2 | 3 | 60 to 240 |
 | Relic | | 2 | 70 to 150 |
 | Base module | 1 | 1 | 90 to 150 (a T2 mex is 150) |
 | Blueprint | | 1 | 180 |
@@ -204,9 +281,48 @@ There's **one opponent for every player**, up to eight. Each has an army, a base
 
 An opponent sends a wave about every half minute, and each is bigger than the last. Every third one comes from the side. An opponent whose factories are all destroyed sends no more.
 
+**It grows with every stop,** by 10% on Normal, 15% on Hard and 6% on Easy, and that adds up over the acts. It goes by how far you've come, not by what you've found, so a good find never makes it harder. In our tests that's a little more than what players gain from stop to stop on Normal, and a lot more on Hard.
+
+### Its bases
+
+What stands in an opponent's base depends on the fight, the act and the difficulty. The turrets face you, behind walls, with the factories spread out behind them, and extractors and power at the back.
+
+| Base | Where | In act 1 on Normal |
+|---|---|---|
+| Camp | Most fights | A factory, 3 turrets, anti-air, radar, 4 extractors, an engineer |
+| Works | The foundry | 3 factories, 5 turrets, anti-air, radar, 6 extractors, 2 engineers |
+| Fortress | The siege, the pack, the warden | 2 factories, 5 turrets and a T2 one, 2 anti-air, 2 engineers |
+| Citadel | The stronghold and the later bosses | 3 factories, 6 turrets and 2 T2 ones, 2 anti-air, 2 engineers |
+
+- **Act 2** adds an air factory, a T2 turret and another T1 one, and the first factory is a T2 one.
+- **Act 3** adds a shield, flak and another T2 turret, and all its land factories are T2.
+- **Acts 4 and 5** add T3 factories, artillery and more T2 turrets.
+- **Hard** adds another turret, a T2 turret and anti-air everywhere. Easy has a turret less.
+
+### M28AI as the enemy
+
+For a harder game, let [M28AI](https://github.com/maudlin27/M28AI) command the enemy: turn its mod on too, and set **Requiem: enemy commander** to M28AI. The waves still come, and M28 has an army of its own on top of them:
+
+- **It gets the same bases, with two more land factories, and builds the rest itself:** its army, outposts, better factories, turrets, aircraft. It attacks where you're weak, and pulls back when it's losing.
+- **It has 2.4 times as much mass as the waves cost.** Not all of that goes into an army. So everything that makes the waves bigger or smaller works here too: the difficulty, how far you've come, outposts.
+- **It sticks to the act:** T1 in act 1, T2 in act 2 and T3 from act 3 on. It never builds nuclear missiles, tactical missile launchers or T3 artillery, and no experimental before act 4.
+- **About once a minute it sends what it has built** at you, or at what the fight is about. That's ten units at first, and twenty or more later.
+- Guards, trucks, support commanders and bosses are still the mod's.
+- Where you have to destroy every factory, it has no more of them than usual.
+
+It works with any faction, in every mode, and with M28 on your side as well. It needs more of the computer than waves do. Without the M28AI mod, the option does nothing.
+
+### Outposts
+
+Every opponent also holds mass points outside its base: an extractor and what guards it, a turret in act 1, and anti-air or a T2 turret as well later.
+
+- **It has one or two when you arrive, and its engineers build more.** On Normal they set out after a minute, and then every 75 seconds, until there are four or no mass is left. On Hard it's sooner, more often, and up to six.
+- **Every outpost that stands makes its waves 5% bigger.** Leave them alone and the enemy grows. Raid them and it doesn't.
+- The engineers also put lost turrets and extractors up again, a few times. **Kill the engineers** and all of that stops.
+
 ### The Reclaimed
 
-FOREMAN was the UEF's salvage AI. When it was ordered to break up its own yards, it refused, declared independence, and went to war with all four factions. Its army is made of everybody's wrecks.
+FOREMAN was the UEF's salvage AI. When it was ordered to break up its own yards, it refused, declared independence, and went to war with all four factions. Its army is made of everybody's wrecks. Every unit and building is in [their wiki](https://github.com/StarStrydxr/Requiem/wiki), with pictures and numbers.
 
 | Unit | What it is |
 |---|---|
@@ -224,7 +340,7 @@ FOREMAN was the UEF's salvage AI. When it was ordered to break up its own yards,
 
 - Most are a little tougher than the other factions' units, and a little slower or weaker.
 - **Their wrecks are poor pickings:** two thirds of what others' wrecks give back.
-- **Their bases are junkyards**, and cost and make what everybody's do: the Chop Shop builds land units, the Flywheel makes power, and the Stovepipe and the Organ guard the ground and the sky. All are a little tougher than the other factions', and the two turrets a little weaker.
+- **Their bases are junkyards**, and cost and make what everybody's do: the Chop Shop builds land units, the Flywheel makes power, and the Stovepipe and the Organ guard the ground and the sky. In harder fights, and everywhere from act 2, so does the Yard Dog: three odd barrels in a kennel, their T2 turret. All are a little tougher than the other factions', and the turrets a little weaker.
 - **The Foreman is their commander**, FOREMAN's own body. As a boss it arrives with Overbore, a longer barrel that does what the UEF's gun upgrade does.
 - What they have no T2 or T3 unit of their own for is captured from the UEF for now.
 
@@ -245,23 +361,58 @@ They're in the lobby, among the game's own options:
 |---|---|
 | Mode | **Roguelike**, [Expedition](#expedition) or [Campaign](#the-campaign). The last two are for one player |
 | Run | **New**, or Continue a [saved run](#saved-runs) |
-| Difficulty | Easy has three quarters of the enemy of **Normal**, and Hard nearly a third more. In [co-op](#co-op) it also decides what losing your commander costs. Winning on Hard opens [burdens](#burdens) |
+| Difficulty | Easy has three quarters of the enemy of **Normal**, and Hard a quarter more. It also [grows](#the-enemy) faster on Hard, and slower on Easy. In [co-op](#co-op) it also decides what losing your commander costs. Winning on Hard opens [burdens](#burdens) |
 | Enemy faction | **Random**, UEF, Aeon, Cybran, Seraphim or The Reclaimed |
+| Enemy commander | **The mod**, which sends waves, or [M28AI](#m28ai-as-the-enemy), which is harder |
+| Settlements | **Neutral and hostile**, only one of them, or none |
 | Act length | **5 stops**, 7 or 9. A longer act has more fights and rewards, and its boss is stronger |
+| Next map | **Same series**, or you choose, or it's random. [More about maps](#maps) |
 | Number of acts | 1 to 5, normally **3**. Requiem is the boss of the last one |
 | Debugging | **Off**, or a panel for testing the mod |
 
-The bold ones are what you get if you change nothing. A saved run keeps its difficulty, its length and its number of acts. The enemy's faction can be changed when you continue it. The campaign has its own enemies, route and number of acts.
-
-| Act | Map |
-|---|---|
-| 1 | The Verge: green hills |
-| 2 | The Shelf: desert |
-| 3 | The Furnace: burnt red ground |
-| 4 | The Hollow: dark rock |
-| 5 | The Crown: ice |
+The bold ones are what you get if you change nothing. A saved run keeps its difficulty, its length, its number of acts and how it finds its next map. The enemy's faction, its commander and settlements can be changed when you continue it. The campaign has its own enemies, route, maps and number of acts, and no settlements.
 
 The mod's screens take the colours, emblem and manner of the faction you play.
+
+## Maps
+
+Every act is on a map of its own. The maps come in series of five that belong together:
+
+| Act | The Long Road | The Red Line | The Quiet Land |
+|---|---|---|---|
+| | *From green hills to the ice* | *Mining colonies in red dust* | *Farmland that somebody lived on until lately* |
+| 1 | The Verge: green hills | The Digs: the first claims | The Ford: meadows and shallow water |
+| 2 | The Shelf: desert | The Tailings: dunes of spoil | The Orchard: early autumn |
+| 3 | The Furnace: burnt red ground | The Basin: red mud around a lake | The Cloister: high and bare |
+| 4 | The Hollow: dark rock and crystal | The Kiln: ground that's still warm | The Quarry: grey cut stone |
+| 5 | The Crown: ice | The Pit: as deep as anybody dug | First Snow: winter |
+
+You pick the map of act 1 in the lobby. The option **Requiem: next map** says how the others are found:
+
+- **Same series** goes down the column you started in.
+- **Choose** has everyone vote after each act, between the next act's three maps.
+- **Random** takes any of those three.
+
+**The lobby only shows the maps you can use:** the three for act 1, and for each [saved run](#saved-runs) the one it goes on on, marked "your run".
+
+### Every map has four or five kinds of ground
+
+A map is cut into sectors of different sizes, from about 6 by 9 kilometres to 12 by 12, and you fight in one of them at a time. How the two sides lie in them differs too:
+
+| Ground | How it is |
+|---|---|
+| Open country | A big piece, with room between you and beside you |
+| A long march | The enemy is far away: more time to build, and a longer way to attack |
+| A narrow front | A long, thin piece, so there's one way to come |
+| Close quarters | The enemy is near, and so is its first wave |
+| Corner to corner | The bases are in opposite corners |
+
+Each is on plains, hills, mountains, terraces or high plateaus, in a valley, around a lake or on broken land.
+
+- **Every place on the route has its own ground, and its card says which.** The places you can choose between are on different ones.
+- You can arrive on either side of it, so the same ground can come back the other way round in a long act.
+- The boss is on one of the biggest.
+- With more than four players and bots, the small ones aren't used.
 
 ## Service to a faction
 
@@ -353,15 +504,15 @@ One player. Battlefields are being stripped bare within days, and somebody has t
 - **Dying isn't the end.** You can try the fight again at once, or leave and go on another day.
 - Everything else works as in a run: rewards, coins, relics and the starting base.
 
-Start with the map of act 1, mode **Campaign** and run **New**. After each chapter, pick the next act's map and choose **Continue**. You can also start with any chapter: choose **New** on its map, and you get what you'd have by then.
+Start on **The Verge**, with mode **Campaign** and run **New**. It's told on the maps of The Long Road only. After each chapter the lobby is ready for the next one: just launch.
 
 ## Co-op
 
-- One to eight players, each with their own commander, base, technology, relics, coins and shop stock.
+- One to eight players and [bots](#bots), each with their own commander, base, technology, relics, coins and shop stock.
 - Everyone votes on the next stop. A tie is broken at random.
-- You can give coins to another player at a merchant.
+- You can [trade](#trading) between stops, and give coins to another player at a merchant.
 - When a bonus goal drops a RAS fragment, everyone whose commander lives gets one.
-- More players means **more opponents, not tougher ones**. The opponents of a group are each a little weaker, down to about 80% with eight players.
+- More players means **more opponents, not tougher ones**. The opponents of a group are each a little weaker, down to about 90% with eight players.
 - The run ends when every commander is down. If yours dies while a teammate's survives, you come back at the next gate, at a price that depends on the difficulty:
 
 | Difficulty | What losing your commander costs you |
@@ -372,16 +523,49 @@ Start with the map of act 1, mode **Campaign** and run **New**. After each chapt
 
 RAS fragments are never taken, but a relic goes with the commander upgrade it gave.
 
+### Bots
+
+**Put an AI in a slot in the lobby, and it's a bot:** a teammate with a commander, a base, coins, rewards and an opponent of its own. The mod plays all of them itself, whichever AI you choose, except for [M28AI](#m28ai). FAF's own AIs plan for a game on one piece of land, and this changes land with every fight.
+
+- **The enemy grows with them.** A bot counts as a player: one more opponent, each a little weaker.
+- They build up, defend, go for the goal, overcharge, and call in their airlifts. They aren't as good as a person.
+- They choose their own rewards and spend their own coins. **They don't vote:** where to go is up to you.
+- If you fall and a bot survives, it plays on, and you come back at the next gate.
+- They can come along in every mode. In an expedition only you have a vault, and in the campaign everyone gets the chapter's kit.
+- To continue a saved run, put the bots back in the same slots, with the same factions.
+
+### M28AI
+
+[M28AI](https://github.com/maudlin27/M28AI) plays its own fights. Turn its mod on too, and put one of its AIs in a slot, such as **AI: M28 Adaptive**.
+
+- It builds, expands and fights by its own judgement, with only what it has unlocked. The mod tells it about every gate.
+- M28 plays for a long game and holds what it has. So once it has 40 or so land units, the mod sends them at the goal.
+- Everything else is as with other bots: it picks its rewards, spends its coins, trades, and doesn't vote.
+- It needs more of the computer than the mod's own bots do.
+
+The enemy [can be M28 too](#m28ai-as-the-enemy), with a teammate that is or without.
+
+### Trading
+
+With at least two of you, the route has a **Trade** button after every stop. Choose who, what you give, and what you want for it: a technology, a relic, coins, or nothing.
+
+- **Nothing changes hands until the other agrees.** A bot agrees when it gets at least as much as it gives, by the merchant's prices.
+- **Relics of one faction stay with it,** as do commander upgrades the other's commander doesn't have.
+- You can't give away what you need for something else you have: Armour division stays with you while you have Fortifications because of it.
+- A relic that a workshop improved stays improved, and is worth half as much again to a bot.
+- Base modules, blueprints and RAS fragments can't be traded.
+
 Sixteen players is a possible later goal. It would only work on RTS Core Engine: the original game allows 16 armies in total, enemies included.
 
 ## Saved runs
 
 A run is saved after every stop, on the computer of the player in the first slot. There's one saved run for each mode.
 
-- **To the next act:** back in the lobby, pick the next act's map, set **Requiem: run** to **Continue** in the options, and launch.
-- **To stop and go on later:** the same, with the map of the act you're in. You're back at the choice of route after the last stop you finished.
+- **To the next act:** just launch. Back in the lobby, the next act's map and **Continue** are already chosen.
+- **To stop and go on later:** the same. You're back at the choice of route after the last stop you finished.
+- **If you did something else in between:** pick the map marked "your run", and set **Requiem: run** to **Continue** and **Requiem: mode** to the run's.
 
-In co-op, everyone takes the same slot and faction as before.
+In co-op, everyone takes the same slot and faction as before, bots too.
 
 What lasts longer than a run is kept separately, on each player's own computer: service, burdens and the vault.
 
@@ -389,7 +573,7 @@ What lasts longer than a run is kept separately, on each player's own computer: 
 
 None of this exists yet:
 
-- **The Reclaimed's T2 buildings**, a navy and experimentals. Then playing as them: their commander, every T1 building, and their T2 land and air factories and units are made already.
+- **T2 ships, T3 and experimentals for The Reclaimed.** Then playing as them: their commander, their land and air units up to T2, two T1 ships, and every T1 and T2 building but the T2 naval factory are made already.
 - **Custom units and buildings**, as technology rewards.
 
 ## Known limits
@@ -404,8 +588,7 @@ None of this exists yet:
 ## Still undecided
 
 - Should the commander keep its veterancy? It does now.
-- Everyone starts with a relic and a technology now. Is the first act too easy for it?
-- Is an expedition worth the risk? The hold, what you can bring home, and how much stronger the enemy gets are first guesses.
+- How big should an expedition's hold be, and how much stronger should the enemy get for what you take? Both are first guesses.
 - Are three fragments the right price for first-stage RAS, and half of all the fragments in a longer run?
 
 ## For contributors

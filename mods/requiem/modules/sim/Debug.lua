@@ -2,6 +2,7 @@
 -- started with the "Requiem debugging" option on. Its panel is modules/ui/Debug.lua.
 
 local Base = import('/mods/requiem/modules/sim/Base.lua')
+local Civilians = import('/mods/requiem/modules/sim/Civilians.lua')
 local Commander = import('/mods/requiem/modules/sim/Commander.lua')
 local Enemies = import('/mods/requiem/modules/sim/Enemies.lua')
 local Goods = import('/mods/requiem/modules/sim/Goods.lua')
@@ -158,11 +159,27 @@ function Commands.again()
     Run.GoTo(Route.Where())
 end
 
+--- Makes the fight here another one, and starts it.
+function Commands.fight(_, id)
+    if Route.Replace(id) then
+        Run.GoTo(Route.Where())
+    end
+end
+
 --- Every opponent is The Reclaimed from here on, or any faction again. Starts the fight over.
 function Commands.reclaimed()
     local theirs = table.getn(Factions)
     Enemies.FightOnly(Enemies.FightsOnly() ~= theirs and theirs or nil)
     Run.GoTo(Route.Where())
+end
+
+--- Starts the fight over with a settlement.
+for _, kind in ipairs({ 'neutral', 'hostile' }) do
+    local kind = kind
+    Commands[kind] = function()
+        Civilians.Force(kind)
+        Run.GoTo(Route.Where())
+    end
 end
 
 function Commands.skip()
@@ -171,6 +188,10 @@ end
 
 function Commands.wave()
     Sector.SendWaves()
+end
+
+function Commands.help()
+    Sector.Reinforce()
 end
 
 function Commands.kill()
@@ -222,7 +243,7 @@ for _, kind in ipairs({ 'tech', 'relic', 'module' }) do
 end
 
 -- These end or leave the sector, so they work only while one is being played.
-local NeedsSector = { win = true, lose = true, gate = true, again = true, reclaimed = true, skip = true, wave = true, kill = true }
+local NeedsSector = { win = true, lose = true, gate = true, again = true, reclaimed = true, skip = true, wave = true, help = true, kill = true, neutral = true, hostile = true, fight = true }
 
 local NeedsCommander = { safe = true, hurt = true }
 

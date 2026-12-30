@@ -1,4 +1,4 @@
-"""How a factory turns into its T2 one: where each folded part goes, and when.
+"""How a building turns into its T2 one: where each part goes, and when. Factories do it one way and the rest another.
 
 GROW is, for a T1 factory, what it can become: the new model's id, the name of its animation, the parts that
 stay folded (the new model does without them), and a way for each part that moves. A way is made with go(), and
@@ -6,6 +6,9 @@ several add up. It's against the part's parent, in the units and axes of kit.py.
 
 The game plays the animation by how far the upgrade is. The T2 model is the T1 model with every part at the end of
 its way, so nothing jumps when one takes the other's place.
+
+RISE is for the others. Their T2 model comes up round the T1 one out of the ground or the water, and puts itself
+together. It has a way for each part too, made with come(), from where it hides to where it rests.
 """
 import math
 
@@ -32,6 +35,11 @@ def ease(t, a, b):
 def go(a, b, move=(0, 0, 0), turn=(0, 0, 0)):
     """From time a to b (the whole upgrade is 0 to 1)."""
     return lambda t: (Vector(move) * ease(t, a, b), Vector(turn) * ease(t, a, b))
+
+
+def come(a, b, move=(0, 0, 0), turn=(0, 0, 0)):
+    """The same, but it starts there and ends where it rests."""
+    return lambda t: (Vector(move) * (1 - ease(t, a, b)), Vector(turn) * (1 - ease(t, a, b)))
 
 
 def way(*parts):
@@ -75,6 +83,21 @@ GROW = {
     'RCB0102': [('RCB0202', 'Aupgrade', [], HQ_AIR),
                 ('ZCB9502', 'Aupgrade2', ['Banner_2', 'Dish_Mast', 'Dish', 'Lamp_1', 'Jump_2', 'Jump_Legs'], air(4.2, 4.2, 4.6, 2.2, 1.6))],
 }
+
+
+RISE = {
+    # The derrick comes up with the beam in it, and the back head swings over from on top of the beam.
+    'RCB1202': {'Frame': come(0, .22, (0, 0, -1.1)), 'Works': come(.06, .34, (0, 0, -2.4)), 'Derrick': come(.18, .62, (0, 0, -6.8)), 'Head_Back': come(.68, .92, turn=(150, 0, 0)), 'String_Back': come(.74, .96, (0, 0, -2.7))},
+    # The yellow mast starts inside the timber tower, and the big ear behind the head.
+    'RCB3201': {'Base': come(0, .20, (0, 0, -1.7)), 'Tower': come(.05, .42, (0, 0, -3.3)), 'Mast': come(.44, .74, (0, 0, -1.66)), 'Ear_Left': come(.74, .96, turn=(0, 0, 105))},
+    # The diver surfaces, then puts his aerial up.
+    'RCB3202': {'Raft': come(0, .25, (0, 0, -1.4)), 'Helmet': come(.18, .62, (0, 0, -3.6)), 'Mast': come(.68, .92, (0, 0, -2.0))},
+}
+
+
+def rises(name, bones):
+    """The animation of a building that comes up round the one it replaces."""
+    return motions([(None, 'Agrow', None, RISE[name])], bones) if name in RISE else {}
 
 
 def motions(grows, bones):

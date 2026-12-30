@@ -1,14 +1,19 @@
 -- Where things are on an act's map, and its deposits. dev/maps.py puts a marker on each place and
 -- explains the names.
 --
--- `here` is which part of the map a fight is in: { Sector, Group }. A map has four sectors, and each
--- has room for two fights: Group 1 starts at its places 1 to 4, and 2 at its places 5 to 8.
+-- A map is cut into sectors of different sizes, which its scenario file names:
+--
+--   x, z, width, height   where it is
+--   places                how many players it has room for: 8, or 4 in a small one
+--   ground                what it's to fight over, in a few words
+--
+-- `here` is which part of the map a fight is in: { Sector, Group, Flip }. A sector with eight places has room for two
+-- fights of small groups: Group 1 starts at its places 1 to 4, and 2 at its places 5 to 8. With Flip, the players are
+-- where the enemy would be, and the enemy where they would.
 
 local ScenarioUtils = import('/lua/sim/scenarioutilities.lua')
 
--- A sector is a quarter of the map.
-local SectorSize = 512
-local PlacesInSector, PlacesInGroup = 8, 4
+local PlacesInGroup = 4
 
 -- How much ground there is around the outermost places of a sector, and the least there is of it. Both
 -- are in dev/maps.py too, which checks that everyone can reach everything inside.
@@ -22,15 +27,48 @@ local function At(here, name)
     return marker and { marker.position[1], marker.position[3] }
 end
 
---- Whether this map is one of this version's. The maps of v0.2.0 had other markers.
+--- The sector that a part of the map is in.
+local function SectorOf(here)
+    return ScenarioInfo.requiem.sectors[here.Sector]
+end
+
+--- Whether this map is one of this version's. The scenario files of older versions don't name their sectors.
 ---@return boolean
 function AreHere()
-    return At({ Sector = 1 }, 'Zone2') ~= nil
+    return type(ScenarioInfo.requiem.sectors) == 'table' and At({ Sector = 1 }, 'C1') ~= nil
+end
+
+--- Every part of this map that as many players can fight in.
+---@param players number
+---@return { Sector: number, Group: number }[]
+function PartsFor(players)
+    local parts = {}
+    for number, sector in ipairs(ScenarioInfo.requiem.sectors) do
+        if sector.places >= players then
+            -- With more than fit into one group, both start at the same places.
+            for group = 1, players <= PlacesInGroup and sector.places / PlacesInGroup or 1 do
+                table.insert(parts, { Sector = number, Group = group })
+            end
+        end
+    end
+    return parts
+end
+
+--- What a part of the map is to fight over, for the players.
+---@return string
+function GroundOf(here)
+    return SectorOf(here).ground
+end
+
+--- How big a part's sector is.
+---@return number
+function SizeOf(here)
+    return SectorOf(here).width * SectorOf(here).height
 end
 
 --- Which of a sector's places somebody gets.
 local function NumberOf(here, number)
-    return math.mod(number - 1 + (here.Group - 1) * PlacesInGroup, PlacesInSector) + 1
+    return math.mod(number - 1 + (here.Group - 1) * PlacesInGroup, SectorOf(here).places) + 1
 end
 
 --- Where a player gates in.
@@ -38,12 +76,12 @@ end
 ---@param number number 1 for the first player
 ---@return { [1]: number, [2]: number }
 function OfPlayer(here, number)
-    return At(here, 'P' .. NumberOf(here, number))
+    return At(here, (here.Flip and 'E' or 'P') .. NumberOf(here, number))
 end
 
 --- Where an opponent has its base.
 function OfOpponent(here, number)
-    return At(here, 'E' .. NumberOf(here, number))
+    return At(here, (here.Flip and 'P' or 'E') .. NumberOf(here, number))
 end
 
 --- What's fought over between them.
@@ -63,17 +101,34 @@ function AreaFor(here, players)
             end
         end
     end
+    local sector = SectorOf(here)
+    local first, last = { sector.x, sector.z }, { sector.x + sector.width, sector.z + sector.height }
     for axis = 1, 2 do
-        local first = math.floor(low[axis] / SectorSize) * SectorSize
         local short = math.max(0, Least - (high[axis] - low[axis] + 2 * Margin)) / 2
-        low[axis] = math.max(first, low[axis] - Margin - short)
-        high[axis] = math.min(first + SectorSize, high[axis] + Margin + short)
+        low[axis] = math.max(first[axis], low[axis] - Margin - short)
+        high[axis] = math.min(last[axis], high[axis] + Margin + short)
     end
     return { x0 = low[1], y0 = low[2], x1 = high[1], y1 = high[2] }
 end
 
 local function IsInside(place, area, margin)
     return place[1] > area.x0 + margin and place[1] < area.x1 - margin and place[2] > area.y0 + margin and place[2] < area.y1 - margin
+end
+
+--- The mass further out than the bases, inside an area.
+---@return { [1]: number, [2]: number }[]
+function Further(here, area)
+    local found = {}
+    local number = 1
+    local place = At(here, 'X1')
+    while place do
+        if IsInside(place, area, FromEdge) then
+            table.insert(found, place)
+        end
+        number = number + 1
+        place = At(here, 'X' .. number)
+    end
+    return found
 end
 
 --- The places on the way that waves can come from, inside an area and away from these players.
@@ -96,6 +151,17 @@ function Flanks(here, area, players)
     return flanks
 end
 
+--- Where a settlement can be in a fight here.
+---@param here { Sector: number, Group: number }
+---@return { [1]: number, [2]: number }[]
+function OfSettlements(here)
+    local places = {}
+    for number = 1, 2 do
+        table.insert(places, At(here, 'C' .. (here.Group - 1) * 2 + number))
+    end
+    return places
+end
+
 -- What a deposit looks like, as FAF's own CreateResources has it.
 local Kinds = {
     Mass = { size = 1, prop = '/env/common/props/massDeposit01_prop.bp', splat = '/env/common/splats/mass_marker.dds', across = 2, seen = 100 },
@@ -114,7 +180,7 @@ end
 --- the parts of the map that are played on. No others: anything outside those parts would show on the
 --- map, and nobody could build on it. It has to be done as the game starts,
 --- because RTS Core Engine tells its interface about deposits only once.
----@param parts { Sector: number, Group: number }[] where the run can go
+---@param parts { Sector: number, Group: number }[] where the run can go: `PartsFor` these players
 ---@param players number
 ---@return number made
 function MakeDeposits(parts, players)

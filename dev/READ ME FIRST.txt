@@ -2,7 +2,7 @@ REQUIEM, A TEST VERSION
 =======================
 
 A roguelike mod for Supreme Commander: Forged Alliance, for one to eight
-players. Your commander gates into a sector, fights for its goal, takes a
+players and bots. Your commander gates into a sector, fights for its goal, takes a
 reward, and gates on along a route you choose. Three acts, or up to five, and a
 boss at the end of each. If your commander dies, the run is over.
 
@@ -23,8 +23,9 @@ WHAT YOU NEED
 Windows may warn that the engine is from an unknown publisher, because it isn't
 signed. Choose "More info", then "Run anyway".
 
-Requiem hasn't been tried in the FAF client's own game yet, only on RTS Core
-Engine.
+You can also try it in the FAF client's own game, without RTS Core Engine.
+Version 0.3.0 didn't work there. This one should, but nobody has tried it yet.
+See "ON THE FAF CLIENT" below.
 
 
 INSTALL
@@ -44,45 +45,69 @@ PLAY
 ----
 1. Start rts-core-engine.exe.
 2. Open Mods Manager and turn on Requiem.
-3. Choose Skirmish. Pick the map "Requiem act 1: The Verge" and your faction,
-   leave the slots nobody plays empty, and launch. The options have the mode,
-   the difficulty, who you fight, and how long the run is.
+3. Choose Skirmish. Pick one of the maps called "Requiem act 1" and your faction,
+   and launch. Put an AI in a slot if you want a bot along, and leave the others
+   empty. The options have the mode, the difficulty, who you fight, how long the
+   run is, and which maps it goes to.
+   If you have M28AI, turn it on too. An M28 in a slot plays its own fights, and
+   the option "Requiem: enemy commander" has one command the enemy. That's harder.
 
 How it goes:
 
 - First you choose who goes. Each commander brings a relic and a technology, and
-  playing a faction opens more of them.
+  winning fights opens more of them. Or choose "Make your own": a name, an
+  emblem, one basic relic and one basic technology. Then you choose a relic, as
+  you do at the start of every act.
 - The panel at the top says what to do, and which way the enemy's base is. Click
   it to go there. The base has a marker on the map too.
 - Your base is ready, so build at once. The first wave leaves after 40 seconds,
   and they keep coming and get bigger.
-- Destroy an opponent's factories and it stops sending waves.
+- Destroy an opponent's factories and it stops sending waves. Don't take forever:
+  after a few minutes it has reinforcements flown in.
+- The enemy holds mass points outside its base, and its engineers take more. Each
+  of those outposts makes its waves bigger, so raid them.
+- There are eleven kinds of fight. What each is about has a ring on the ground and
+  a marker on the map, and the panel says how it stands.
 - Overcharge support commanders. It does most of the work. Your base has the
   energy storage that needs, so keep it alive.
 - After each fight you choose a reward, which you keep for the whole run. Then
   you choose where to go next. "Buy supplies" there is where you spend your
-  Coalition Coins (CC), and merchants have more.
+  Coalition Coins (CC), and merchants have more. "Trade" is there too, if you
+  aren't alone.
 - When you gate out, your army, your base and any upgrades you built stay behind.
   Your commander arrives at full health with a new base.
 - The build menu only shows what you've unlocked. That's meant to be so.
 
 
+ON THE FAF CLIENT
+-----------------
+Install it the same way, host a game with one of the maps called "Requiem act 1",
+and turn on Requiem in the lobby's mods. Leave the other mods off the first time.
+In a game with others, everyone installs it from this zip before they join.
+
+A few seconds after the start you should be asked who goes. If nothing comes:
+press F9 for the log, switch on warnings in that window, and send me what it
+says. Without the warnings it doesn't show what went wrong.
+
+
 THE NEXT ACT, OR ANOTHER DAY
 ----------------------------
-Your run is saved after every stop. To go on, open the lobby again, pick the map
-of the act you're in (or the next one, after a boss), set "Requiem: run" to
-"Continue" in the options, and launch with the same faction.
+Your run is saved after every stop, and the lobby is ready to go on with it: the
+right map and "Continue" are chosen. Just launch, with the same faction and the
+same bots.
 
-
-Each mode has a saved run of its own, so choose the same mode too.
+If you've done something else since, pick the map that says "your run", set
+"Requiem: run" to "Continue" in the options, and choose the same mode. Each mode
+has a saved run of its own.
 
 
 THE OTHER TWO MODES
 -------------------
-Choose "Requiem: mode" in the lobby's options. Both are for one player.
+Choose "Requiem: mode" in the lobby's options. Both are for one player, with bots
+if you like.
 
-- Campaign: five chapters, one on each act's map, starting with act 1. If your
-  commander dies, you can try the fight again.
+- Campaign: five chapters, starting on the map "The Verge". If your commander
+  dies, you can try the fight again.
 - Expedition: before you go, take a few things from your vault. After every act
   you go home with some of what you have, or go on for more. If you're lost, so
   is what you took.
@@ -99,7 +124,7 @@ costs you that sector's rewards, on Normal half your coins as well, and on Hard
 your newest relic too.
 
 The run is saved by whoever is in the first slot. To continue it, everyone takes
-the same slot and faction as before.
+the same slot and faction as before, bots too.
 
 
 WHAT I'D LIKE TO KNOW
@@ -115,7 +140,8 @@ IF SOMETHING BREAKS
 -------------------
 Send me the file game.log, and say what you were doing. It's beside
 rts-core-engine.exe, or in %APPDATA%\rts-core-engine. Copy it before you start
-the engine again, because a new game writes over it.
+the engine again, because a new game writes over it. On the FAF client it's the
+log that F9 opens, with warnings switched on.
 
 You can also report it here: https://github.com/StarStrydxr/Requiem/issues
 

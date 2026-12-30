@@ -4,7 +4,7 @@
 local Prefs = import('/lua/user/prefs.lua')
 
 -- Each mode has a saved run of its own, so that one doesn't replace another.
-local RunKeys = { roguelike = 'RequiemRun', expedition = 'RequiemExpedition', campaign = 'RequiemCampaign' }
+RunKeys = { roguelike = 'RequiemRun', expedition = 'RequiemExpedition', campaign = 'RequiemCampaign' }
 local RecordKey = 'RequiemRecord'
 
 local RecordSent, RunSent = false, false
@@ -30,12 +30,24 @@ function KeepRecord(record)
     Keep(RecordKey, record)
 end
 
+--- Has the lobby start with what's next for this run: the map it goes on on, with Continue, or a new run on
+--- a map for act 1. FAF's lobby keeps what was chosen last under these names, and starts with that.
+---@param run table
+---@param goesOn boolean
+local function PrepareLobby(run, goesOn)
+    Keep('LobbyOpt_RequiemRun', goesOn and 'continue' or 'new')
+    Keep('LobbyOpt_RequiemMode', run.Mode)
+    Keep('LastScenario', goesOn and run.Map or run.FirstMap)
+end
+
 --- For the player in the first slot, who has the saved run.
 function Update(run)
     local key = RunKeys[run.Mode]
     if run.Saved then
         -- An empty table says that the run is over.
-        Keep(key, run.Saved.Format and run.Saved or false)
+        local goesOn = run.Saved.Format ~= nil
+        Keep(key, goesOn and run.Saved or false)
+        PrepareLobby(run, goesOn)
     end
     if run.Phase == 'waiting' and not RunSent then
         RunSent = true

@@ -2,18 +2,31 @@
 -- style, and sends waves for as long as it has a factory. The units and styles are data:
 -- /mods/requiem/data/enemies.lua and opponents.lua.
 
+local Airlift = import('/mods/requiem/modules/sim/Airlift.lua')
 local Data = import('/mods/requiem/data/opponents.lua')
+local Game = import('/lua/game.lua')
+local Generals = import('/mods/requiem/modules/sim/Generals.lua')
 local Log = import('/mods/requiem/modules/sim/Log.lua')
+local M28 = import('/mods/requiem/modules/sim/M28.lua')
+local Places = import('/mods/requiem/modules/sim/Places.lua')
 local Random = import('/mods/requiem/modules/sim/Random.lua')
 local Factions = import('/mods/requiem/data/enemies.lua').Factions
+local SettlementAims = import('/mods/requiem/data/civilians.lua').EnemyAims
 local Units = import('/mods/requiem/data/enemies.lua').Units
 
 -- Every Requiem map adds these armies with `ExtraArmies` in its scenario file: REQUIEM_1 and so on.
 local ArmyPrefix = 'REQUIEM_'
 
--- No opponent sends more while it has this many alive, so that a slow sector can't slow the game down.
+-- No opponent sends more while it has this many units alive, buildings not among them, so that a slow sector can't slow the game down.
 local MostAlive = 40
 local MostInWave = 24
+
+-- What can send a wave, and has to go for a sector to be won by destroying factories.
+local IsFactory = { factory = true, heavy_factory = true, great_factory = true, air_factory = true }
+
+-- How far in front of the middle of an opponent's base its waves gather, outside of its walls, and how far
+-- its reinforcements land.
+local GatherAhead, LandingAhead = 38, 42
 
 -- How often units go for a commander, and not for something in the base.
 local AimAtCommander = 0.6
@@ -21,7 +34,8 @@ local AimAtCommander = 0.6
 -- Each opponent of the map: Army, Brain, and what's set for every sector: Active, Faction (a column
 -- of data/enemies.lua), Style, At
 -- (its base), Facing (which way the players are), Factories, Alive ({ Unit, Holds }), Wave (how many
--- it has sent).
+-- it has sent), Asleep (until when it sends none), Stunned (until when its factories are off). `Commanded` is whether M28 does that (modules/sim/Generals.lua). Its
+-- Alive has what M28 built too, and it counts how many factories it lost (Razed).
 local Opponents = {}
 
 -- The only faction to fight, or nil for any.
@@ -64,7 +78,7 @@ function StartRun()
     for number = 1, 8 do
         for _, brain in ipairs(ArmyBrains) do
             if brain.Name == ArmyPrefix .. number then
-                table.insert(Opponents, { Army = brain.Army, Brain = brain, Active = false, Factories = {}, Alive = {}, Wave = 0 })
+                table.insert(Opponents, { Army = brain.Army, Brain = brain, Commanded = M28.Plays(brain), Active = false, Factories = {}, Alive = {}, Wave = 0 })
                 local colour = Data.Colours[number]
                 SetArmyColor(brain.Name, colour[1], colour[2], colour[3])
                 SetIgnoreArmyUnitCap(brain.Army, true)
@@ -96,6 +110,40 @@ local function Prune(opponent)
     opponent.Alive = alive
 end
 
+--- Where the opponents' bases are in a part of the map, by army. Those that aren't needed have one too.
+---@param here { Sector: number, Group: number }
+---@return table<number, { [1]: number, [2]: number }>
+function PlacesIn(here)
+    local places = {}
+    for number, opponent in ipairs(Opponents) do
+        places[opponent.Army] = Places.OfOpponent(here, number)
+    end
+    return places
+end
+
+--- How many of an opponent's units there are, without its buildings and what M28 has built. That has a limit of its own.
+local function CountMobile(opponent)
+    local count = 0
+    for _, enemy in ipairs(opponent.Alive) do
+        if enemy.Holds ~= 'own' and EntityCategoryContains(categories.MOBILE, enemy.Unit) then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+--- An opponent's engineers.
+---@return Unit[]
+function BuildersOf(opponent)
+    local builders = {}
+    for _, enemy in ipairs(opponent.Alive) do
+        if enemy.Holds == 'builds' and IsAlive(enemy.Unit) then
+            table.insert(builders, enemy.Unit)
+        end
+    end
+    return builders
+end
+
 --- Those in this sector.
 ---@return table[]
 function Active()
@@ -108,32 +156,104 @@ function Active()
     return active
 end
 
+--- Counts a unit as an opponent's.
+---@param holds? boolean | 'builds' | 'goal' | 'own' it stays where it is until it's sent, or it's an engineer or what the
+--- fight is about, which never is, or M28's to command
+function Enlist(opponent, unit, holds)
+    unit:SetCapturable(false)
+    unit.RequiemEnlisted = true
+    table.insert(opponent.Alive, { Unit = unit, Holds = holds })
+end
+
+--- Has units that were just told what to do carry on with it for a while. Only M28 would think of something else.
+---@param units Unit[]
+---@param seconds number
+function KeepBusy(opponent, units, seconds)
+    if opponent.Commanded then
+        M28.LeaveAlone(units, seconds)
+    end
+end
+
+--- Keeps something in an opponent's army from counting as its own: a settlement, or what a fight is about.
+function LeaveOut(unit)
+    unit.RequiemEnlisted = true
+end
+
+--- An opponent that this many players and bots don't need, whose army is free for something else.
+---@param players number
+---@return table?
+function Spare(players)
+    local last = table.getn(Opponents)
+    return last > players and Opponents[last] or nil
+end
+
+--- Makes a spare army everyone's enemy like the opponents, or nobody's but theirs.
+---@param opponent table from `Spare`
+---@param hostile boolean
+function Befriend(opponent, hostile)
+    for army, brain in ipairs(ArmyBrains) do
+        if army ~= opponent.Army then
+            local theirs = string.sub(brain.Name, 1, string.len(ArmyPrefix)) == ArmyPrefix
+            SetAlliance(army, opponent.Army, theirs and (hostile and 'Ally' or 'Enemy') or hostile and 'Enemy' or 'Neutral')
+        end
+    end
+end
+
+--- The opponent in this sector whose base is nearest to a place.
+---@param at { [1]: number, [2]: number }
+---@return table
+function NearestTo(at)
+    local nearest, best
+    for _, opponent in ipairs(Active()) do
+        local distance = VDist2(at[1], at[2], opponent.At[1], opponent.At[2])
+        if not best or distance < best then
+            nearest, best = opponent, distance
+        end
+    end
+    return nearest
+end
+
 --- Places a unit as near a point as it fits.
 ---@param opponent table
 ---@param kind string a name in data/enemies.lua
 ---@param at { [1]: number, [2]: number }
----@param holds? boolean stays there until it's sent
+---@param holds? boolean | 'builds' | 'goal' as for `Enlist`
 ---@return Unit?
 function Place(opponent, kind, at, holds)
-    local unit = opponent.Brain:CreateUnitNearSpot(Units[kind][opponent.Faction], at[1], at[2])
+    local id = Units[kind][opponent.Faction]
+    -- One that M28 commands may not build everything that it's given.
+    local barred = Game.IsRestricted(id, opponent.Army)
+    if barred then
+        Game.IgnoreRestrictions(true)
+    end
+    local unit = opponent.Brain:CreateUnitNearSpot(id, at[1], at[2])
+    if barred then
+        Game.IgnoreRestrictions(false)
+    end
     if not unit then
         Log.Error('no place for an enemy ' .. kind .. ' at ' .. at[1] .. ', ' .. at[2])
         return
     end
-    unit:SetCapturable(false)
-    table.insert(opponent.Alive, { Unit = unit, Holds = holds })
-    if kind == 'factory' then
+    if opponent.Commanded and holds ~= 'builds' then
+        if holds and EntityCategoryContains(categories.MOBILE, unit) then
+            Generals.Reserve(unit)
+        else
+            holds = 'own'
+        end
+    end
+    Enlist(opponent, unit, holds)
+    if IsFactory[kind] then
         table.insert(opponent.Factories, unit)
     end
     return unit
 end
 
---- Sets up an opponent for a sector: who it is, and its base.
+--- Sets up an opponent for a sector: who it is, and where. modules/sim/Strongholds.lua builds its base.
 ---@param number number which opponent, from 1
 ---@param at { [1]: number, [2]: number } its base
 ---@param towards { [1]: number, [2]: number } where its player is
----@param base { [1]: string, [2]: number }[] what's in it
-function Settle(number, at, towards, base)
+---@param setup { Act: number, Strength: number, Humans: number[] } the fight's
+function Settle(number, at, towards, setup)
     local opponent = Opponents[number]
     opponent.Active = true
     opponent.Faction = Random.Whole(table.getn(Factions))
@@ -144,25 +264,32 @@ function Settle(number, at, towards, base)
     opponent.Style = styles[Random.Whole(table.getn(styles))]
     opponent.At = at
     opponent.Wave = 0
+    opponent.Asleep = 0
     opponent.Factories = {}
     opponent.Alive = {}
     local dx, dz = towards[1] - at[1], towards[2] - at[2]
     local length = math.max(1, math.sqrt(dx * dx + dz * dz))
     opponent.Facing = { dx / length, dz / length }
-    local turrets = 0
-    for _, part in ipairs(base) do
-        for _ = 1, part[2] do
-            local spot = at
-            if part[1] == 'turret' or part[1] == 'heavy_turret' then
-                -- In a line in front: the middle, then one to each side.
-                turrets = turrets + 1
-                local side = math.floor(turrets / 2) * 9 * (math.mod(turrets, 2) == 0 and 1 or -1)
-                spot = { at[1] + opponent.Facing[1] * 20 - opponent.Facing[2] * side, at[2] + opponent.Facing[2] * 20 + opponent.Facing[1] * side }
-            end
-            Place(opponent, part[1], spot, true)
-        end
-    end
     Log.Info('opponent ' .. number .. ' is ' .. NameOf(opponent))
+    if opponent.Commanded then
+        Generals.Settle(opponent, setup.Act, table.getn(setup.Humans), Data.Waves[setup.Act].mass * setup.Strength)
+    end
+end
+
+--- Saboteurs: switches an opponent's factories off, so that all of its waves come that much later.
+---@param number number which opponent, from 1
+---@param seconds number for how long, or 0
+---@param first number when the first wave would come
+function PutToSleep(number, seconds, first)
+    local opponent = Opponents[number]
+    opponent.Asleep = seconds > 0 and first + seconds or 0
+    opponent.Stunned = seconds
+    if seconds > 0 then
+        for _, factory in ipairs(opponent.Factories) do
+            factory:SetStunned(seconds)
+        end
+        Log.Info('the factories of opponent ' .. opponent.Army .. ' are off for ' .. seconds .. ' seconds')
+    end
 end
 
 --- How many of its factories stand.
@@ -183,7 +310,7 @@ function CountFactories()
     local standing, built = 0, 0
     for _, opponent in ipairs(Active()) do
         standing = standing + FactoriesOf(opponent)
-        built = built + table.getn(opponent.Factories)
+        built = built + table.getn(opponent.Factories) + (opponent.Razed or 0)
     end
     return standing, built
 end
@@ -242,6 +369,38 @@ function WaveOf(sends, mass, costOf)
     return kinds
 end
 
+--- How much mass an opponent's wave of now is worth.
+local function WorthOf(opponent, act, strength)
+    local waves = Data.Waves[act]
+    return (waves.mass + waves.more * (opponent.Wave - 1)) * strength
+end
+
+--- What an opponent would send for its wave of now, in kinds of units.
+local function Muster(opponent, act, strength)
+    local mass = WorthOf(opponent, act, strength)
+    -- Acts after the last one a style has something for send the same, and more of it.
+    return WaveOf(opponent.Style.sends[math.min(act, table.getn(opponent.Style.sends))], mass, function(kind)
+        return __blueprints[Units[kind][opponent.Faction]].Economy.BuildCostMass
+    end)
+end
+
+--- A list of kinds in words, for the log.
+local function ListOf(kinds)
+    local counts, order = {}, {}
+    for _, kind in ipairs(kinds) do
+        if not counts[kind] then
+            counts[kind] = 0
+            table.insert(order, kind)
+        end
+        counts[kind] = counts[kind] + 1
+    end
+    local list = {}
+    for _, kind in ipairs(order) do
+        table.insert(list, counts[kind] .. ' ' .. kind)
+    end
+    return table.concat(list, ', ')
+end
+
 --- Sends an opponent's next wave, if it still can.
 ---@param opponent table
 ---@param act number
@@ -250,52 +409,82 @@ end
 function SendWave(opponent, act, strength, flanks)
     opponent.Wave = opponent.Wave + 1
     Prune(opponent)
-    if FactoriesOf(opponent) == 0 or table.getn(opponent.Alive) >= MostAlive then
+    if opponent.Commanded then
+        Generals.Fund(opponent, WorthOf(opponent, act, strength), Data.Waves[act].every)
+    end
+    if FactoriesOf(opponent) == 0 or CountMobile(opponent) >= MostAlive then
         return
     end
-    local waves = Data.Waves[act]
-    local mass = (waves.mass + waves.more * (opponent.Wave - 1)) * strength
-    -- Acts after the last one a style has something for send the same, and more of it.
-    local kinds = WaveOf(opponent.Style.sends[math.min(act, table.getn(opponent.Style.sends))], mass, function(kind)
-        return __blueprints[Units[kind][opponent.Faction]].Economy.BuildCostMass
-    end)
+    local kinds = Muster(opponent, act, strength)
     -- Every third wave comes from the side.
-    local at, from = opponent.At, 'its base'
+    local at, from = { opponent.At[1] + opponent.Facing[1] * GatherAhead, opponent.At[2] + opponent.Facing[2] * GatherAhead }, 'its base'
     if math.mod(opponent.Wave, 3) == 0 and table.getn(flanks) > 0 then
         at, from = flanks[Random.Whole(table.getn(flanks))], 'the side'
     end
-    local counts, order = {}, {}
     for _, kind in ipairs(kinds) do
-        if not counts[kind] then
-            counts[kind] = 0
-            table.insert(order, kind)
+        -- A wave is never M28's: it's held from that, and then it goes.
+        if Place(opponent, kind, at, opponent.Commanded) then
+            opponent.Alive[table.getn(opponent.Alive)].Holds = false
         end
-        counts[kind] = counts[kind] + 1
-        Place(opponent, kind, at)
     end
-    local list = {}
-    for _, kind in ipairs(order) do
-        table.insert(list, counts[kind] .. ' ' .. kind)
-    end
-    Log.Info('opponent ' .. opponent.Army .. ' sends wave ' .. opponent.Wave .. ' from ' .. from .. ': ' .. table.concat(list, ', '))
+    Log.Info('opponent ' .. opponent.Army .. ' sends wave ' .. opponent.Wave .. ' from ' .. from .. ': ' .. ListOf(kinds))
 end
 
---- Lets the units that hold attack too. Buildings stay.
+--- Brings an opponent help from outside, with a factory or without: land units in transports, which set
+--- them down in front of its base, and aircraft beside those.
+---@param opponent table
+---@param act number
+---@param strength number what its size is multiplied by
+---@param area { x0: number, y0: number, x1: number, y1: number } the part of the map that's played on
+function Reinforce(opponent, act, strength, area)
+    Prune(opponent)
+    if CountMobile(opponent) + Airlift.CountAboard(opponent.Army) >= MostAlive then
+        return
+    end
+    local kinds = Muster(opponent, act, strength)
+    local front = { opponent.At[1] + opponent.Facing[1] * LandingAhead, opponent.At[2] + opponent.Facing[2] * LandingAhead }
+    local from = Airlift.Behind(area, opponent.At, front)
+    local land = {}
+    for _, kind in ipairs(kinds) do
+        local id = Units[kind][opponent.Faction]
+        if EntityCategoryContains(categories.LAND, id) then
+            table.insert(land, id)
+        else
+            Place(opponent, kind, from)
+        end
+    end
+    if land[1] then
+        -- One that M28 commands may not build the transports yet.
+        Game.IgnoreRestrictions(true)
+        Airlift.Send(opponent.Army, opponent.Faction, land, from, front, function(units)
+            for _, unit in ipairs(units) do
+                Enlist(opponent, unit, opponent.Commanded and 'own')
+            end
+        end)
+        Game.IgnoreRestrictions(false)
+    end
+    Log.Info('opponent ' .. opponent.Army .. ' is reinforced: ' .. ListOf(kinds))
+end
+
+--- Lets the units that hold attack too. Buildings and engineers stay.
 function SendAll()
     for _, opponent in ipairs(Active()) do
         for _, enemy in ipairs(opponent.Alive) do
-            enemy.Holds = false
+            enemy.Holds = type(enemy.Holds) == 'string' and enemy.Holds
         end
     end
 end
 
 --- Where a unit goes next: the goal, the commander that is this opponent's to fight, or that player's
---- buildings. With that player gone, somebody else's.
+--- buildings. With that player gone, somebody else's. For a settlement, also which building.
 ---@param opponent table
----@param targets { Commanders: Unit[], Goal?: Vector } `Commanders` are the living ones, in the players' order
+---@param targets { Commanders: Unit[], Goal?: Vector, Settlement?: Unit } `Commanders` are the living ones, in the players' order
 local function AimOf(opponent, number, targets)
     if targets.Goal and Random.Next() < 0.5 then
         return targets.Goal
+    end
+    if targets.Settlement and Random.Next() < SettlementAims then
+        return targets.Settlement:GetPosition(), targets.Settlement
     end
     local count = table.getn(targets.Commanders)
     if count == 0 then
@@ -312,10 +501,18 @@ local function AimOf(opponent, number, targets)
 end
 
 --- Once a second: whoever has nothing to do attacks.
----@param targets { Commanders: Unit[], Goal?: Vector }
-function Update(targets)
+---@param targets { Commanders: Unit[], Goal?: Vector, Settlement?: Unit }
+---@param seconds number since the fight began
+function Update(targets, seconds)
     for number, opponent in ipairs(Active()) do
         Prune(opponent)
+        if opponent.Commanded then
+            Generals.Update(opponent, Enlist, seconds < opponent.Stunned)
+            local aim = opponent.Due and AimOf(opponent, number, targets)
+            if aim then
+                opponent.Due = not Generals.Press(opponent, aim)
+            end
+        end
         local idle = {}
         for _, enemy in ipairs(opponent.Alive) do
             if not enemy.Holds and EntityCategoryContains(categories.MOBILE, enemy.Unit) and enemy.Unit:IsIdleState() then
@@ -324,9 +521,13 @@ function Update(targets)
         end
         if table.getn(idle) > 0 then
             -- Together, so that a wave arrives as one.
-            local aim = AimOf(opponent, number, targets)
+            local aim, building = AimOf(opponent, number, targets)
             if aim then
                 IssueAggressiveMove(idle, aim)
+            end
+            -- Nobody fires at a settlement without being told to.
+            if building then
+                IssueAttack(idle, building)
             end
         end
     end
@@ -371,6 +572,7 @@ function KillAll()
             end
         end
         opponent.Alive = {}
+        Airlift.Kill(opponent.Army)
     end
 end
 
